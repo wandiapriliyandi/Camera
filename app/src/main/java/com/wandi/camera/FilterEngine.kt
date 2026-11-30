@@ -108,15 +108,22 @@ object FilterEngine {
     // upscaled SMOOTHLY in two steps to 8000 px on the long side, so when
     // the viewer zooms in, the image does not break into blocks.
     fun enhanceDetail(srcBmp: Bitmap): Bitmap {
-        // Resolution raised 2x per side from the native capture (smooth,
-        // two-step), capped at 8000 px on the long side - a real 48 MP
-        // capture (8000x6000) already sits at the cap and stays untouched.
+        // Resolution raised 2x per side from the native capture (Wandi's
+        // order), with two safety caps: long side max 12000 px and total
+        // max ~80 MP. A full 2x of a 48 MP capture would be 192 MP
+        // (~768 MB in memory) and crashes the phone, so big captures scale
+        // up to the caps instead. Small captures double fully.
         val longSide = maxOf(srcBmp.width, srcBmp.height)
-        val target = minOf(2.0 * longSide, 8000.0)
+        var target = minOf(2.0 * longSide, 12000.0)
+        val pxAtTarget = (srcBmp.width * (target / longSide)) * (srcBmp.height * (target / longSide))
+        if (pxAtTarget > 80000000.0) target *= kotlin.math.sqrt(80000000.0 / pxAtTarget)
         if (target <= longSide * 1.03) return srcBmp
         val f = target / longSide
+        val tw = (srcBmp.width * f).toInt(); val th = (srcBmp.height * f).toInt()
+        // One-step scaling for big outputs keeps peak memory lower.
+        if (tw.toLong() * th > 40000000L) return Bitmap.createScaledBitmap(srcBmp, tw, th, true)
         val sf = kotlin.math.sqrt(f)
         val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
-        return Bitmap.createScaledBitmap(mid, (srcBmp.width * f).toInt(), (srcBmp.height * f).toInt(), true)
+        return Bitmap.createScaledBitmap(mid, tw, th, true)
     }
 }

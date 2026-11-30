@@ -17,6 +17,9 @@ import android.view.View
 import android.view.MotionEvent
 import android.view.Gravity
 import android.media.ExifInterface
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.widget.*
@@ -48,6 +51,8 @@ class MainActivity : Activity() {
     private var painting = false
     private lateinit var infoCol: LinearLayout
     private var currentPhotoUri: Uri? = null
+    private var hasTransparency = false
+    private lateinit var removeBgBtn: Button
     private var presetNames: List<String> = listOf()
     private var applyingPreset = false
 
@@ -69,6 +74,11 @@ class MainActivity : Activity() {
         btnRow.addView(Button(this).apply { text = "Save"; setOnClickListener { savePhoto(false) } })
         btnRow.addView(Button(this).apply { text = "Share"; setOnClickListener { savePhoto(true) } })
         root.addView(btnRow)
+        removeBgBtn = Button(this).apply {
+            text = "Remove Background (AI)"
+            setOnClickListener { removeBackground() }
+        }
+        root.addView(removeBgBtn)
         for (i in 0 until btnRow.childCount) {
             btnRow.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
                 setMargins(dp(3), dp(2), dp(3), dp(2))
@@ -206,7 +216,7 @@ class MainActivity : Activity() {
             autoOpened = true
             try {
                 original = decodeSampled(Uri.parse(editUri))
-                currentPhotoUri = Uri.parse(editUri)
+                currentPhotoUri = Uri.parse(editUri); hasTransparency = false
                 brushBitmap = null; painting = false
                 imageView.setImageBitmap(original); applyPreview(); updateInfo()
             } catch (e: Exception) {
@@ -269,6 +279,60 @@ class MainActivity : Activity() {
         sliders["Warmth"]?.progress = adj.warmth + 100
         sliders["Tint"]?.progress = adj.tint + 100
         sliders["Fade"]?.progress = adj.fade + 100
+    }
+
+    private fun removeBackground() {
+        val src = original
+        if (src == null) { Toast.makeText(this, "Pick a photo first", Toast.LENGTH_SHORT).show(); return }
+        removeBgBtn.isEnabled = false
+        Toast.makeText(this, "Removing background...", Toast.LENGTH_SHORT).show()
+        // Segment a downscaled copy (fast); the mask is then applied at
+        // full resolution so the saved photo keeps its size.
+        val scale = minOf(1f, 1600f / maxOf(src.width, src.height))
+        val small = if (scale < 1f) Bitmap.createScaledBitmap(src,
+            maxOf(1, (src.width * scale).toInt()), maxOf(1, (src.height * scale).toInt()), true) else src
+        val options = SelfieSegmenterOptions.Builder()
+            .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build()
+        val segmenter = Segmentation.getClient(options)
+        segmenter.process(InputImage.fromBitmap(small, 0))
+            .addOnSuccessListener { mask ->
+                Thread {
+                    try {
+                        val mw = mask.width; val mh = mask.height
+                        val buf = mask.buffer; buf.rewind()
+                        val conf = FloatArray(mw * mh)
+                        buf.asFloatBuffer().get(conf)
+                        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+                        val pixels = IntArray(src.width * src.height)
+                        src.getPixels(pixels, 0, src.width, 0, 0, src.width, src.height)
+                        for (y in 0 until src.height) {
+                            val my = y * mh / src.height
+                            for (x in 0 until src.width) {
+                                val mx = x * mw / src.width
+                                val a = (conf[my * mw + mx] * 255).toInt().coerceIn(0, 255)
+                                val i = y * src.width + x
+                                pixels[i] = (pixels[i] and 0x00FFFFFF) or (a shl 24)
+                            }
+                        }
+                        out.setPixels(pixels, 0, src.width, 0, 0, src.width, src.height)
+                        runOnUiThread {
+                            original = out; hasTransparency = true; brushBitmap = null
+                            imageView.setImageBitmap(out); applyPreview(); updateInfo()
+                            removeBgBtn.isEnabled = true
+                            Toast.makeText(this, "Background removed - Save gives a PNG", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            removeBgBtn.isEnabled = true
+                            Toast.makeText(this, "Remove BG failed: " + e.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            }
+            .addOnFailureListener { e ->
+                removeBgBtn.isEnabled = true
+                Toast.makeText(this, "Remove BG failed: " + e.message, Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun updateInfo() {
@@ -404,7 +468,7 @@ class MainActivity : Activity() {
         if (requestCode == 42 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             original = decodeSampled(uri)
-            currentPhotoUri = uri
+            currentPhotoUri = uri; hasTransparency = false
             brushBitmap = null; painting = false
             imageView.setImageBitmap(original); applyPreview(); updateInfo()
         }
@@ -425,11 +489,12 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Photo too big to process", Toast.LENGTH_LONG).show(); return
             }
         try {
-            val uri = SaveHelper.saveJpeg(this, bmp)
+            val uri = if (hasTransparency) savePng(this, bmp) else SaveHelper.saveJpeg(this, bmp)
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
             if (share) {
                 val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/jpeg"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    type = if (hasTransparency) "image/png" else "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(Intent.createChooser(send, "Share photo"))
             }
@@ -534,6 +599,36 @@ object SaveHelper {
     }
 }
 
+
+fun savePng(activity: Activity, bmp: Bitmap): Uri {
+        val name = "Camera_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+        val prefs = activity.getSharedPreferences("settings", Activity.MODE_PRIVATE)
+        val useSd = prefs.getBoolean("useSd", false)
+        val sdStr = prefs.getString("sdtree", null)
+        if (useSd && sdStr != null) {
+            val sdTree = Uri.parse(sdStr)
+            val treeDoc = DocumentsContract.buildDocumentUriUsingTree(sdTree, DocumentsContract.getTreeDocumentId(sdTree))
+            val doc = DocumentsContract.createDocument(activity.contentResolver, treeDoc, "image/png", name)
+                ?: throw Exception("Cannot create file on SD card")
+            activity.contentResolver.openOutputStream(doc)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return doc
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Camera")
+            }
+            val uri = activity.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+            activity.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return uri
+        }
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Camera")
+        dir.mkdirs(); val f = File(dir, name)
+        FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return Uri.fromFile(f)
+    }
+}
 
 fun styleModern(v: View) {
     if (v is Button) {

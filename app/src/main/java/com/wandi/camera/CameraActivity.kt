@@ -145,6 +145,10 @@ class CameraActivity : Activity() {
     }
 
     private fun takePhoto() {
+        // Freeze the preview for a moment as the "photo taken" sign,
+        // like a real camera app.
+        renderer.frozen = true
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ renderer.frozen = false }, 550)
         val s = session ?: return
         val device = cameraDevice ?: return
         if (capturing) return
@@ -261,6 +265,7 @@ class CameraActivity : Activity() {
 }
 
 class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int, Int, Int) -> Unit) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
+    @Volatile var frozen = false
     var surfaceTexture: SurfaceTexture? = null
     var glView: GLSurfaceView? = null
     var texWidth = 1280; var texHeight = 720
@@ -331,7 +336,7 @@ class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int,
     override fun onFrameAvailable(st: SurfaceTexture?) { glView?.requestRender() }
 
     override fun onDrawFrame(gl: GL10?) {
-        surfaceTexture?.updateTexImage()
+        if (!frozen) surfaceTexture?.updateTexImage()
         surfaceTexture?.getTransformMatrix(stMatrix)
         // build rotation + center-crop matrix
         val total = (sensorOrientation - displayRotationDeg + 360) % 360

@@ -3,6 +3,10 @@
 Aplikasi filter foto Android yang ringan — filter seperti Lightroom, tapi mudah dipakai.
 
 ## Fitur
+- Buka aplikasi langsung masuk kamera (layaknya aplikasi kamera biasa, tanpa judul di atas)
+- Preset tampil live di kamera sebelum foto diambil, pilihan preset memakai dropdown
+- Foto disimpan pada resolusi penuh kamera (kualitas JPEG 100, tanpa diperkecil) agar detail kuat
+- Halaman edit foto tetap ada untuk foto dari galeri
 - 16 preset siap pakai: Vivid, Warm, Cool, B&W, Vintage, Fade, Drama, Soft, Sunset, Forest, Food, Portrait, Night, dll.
 - Slider penyesuaian: Brightness, Contrast, Saturation, Warmth, Tint, Fade
 - Preset pribadi: atur mix sendiri, simpan dengan nama, pakai lagi kapan saja (tekan lama untuk hapus)
@@ -14,4 +18,4 @@ Aplikasi filter foto Android yang ringan — filter seperti Lightroom, tapi muda
 APK dibangun otomatis oleh GitHub Actions (workflow `build-apk.yml`) setiap push ke `main`.
 Hasilnya ada di tab Actions sebagai artifact **Camera-APK**.
 
-Versi saat ini: **1.0.0**
+Versi saat ini: **1.1.0**

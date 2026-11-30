@@ -1,0 +1,349 @@
+package com.wandi.camera
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.*
+import android.hardware.camera2.*
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Gravity
+import android.graphics.ImageFormat
+import android.media.ImageReader
+import android.view.Surface
+import android.view.View
+import android.widget.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.text.SimpleDateFormat
+import java.util.*
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+
+class CameraActivity : Activity() {
+    private lateinit var glView: GLSurfaceView
+    private lateinit var renderer: FilterRenderer
+    private lateinit var watermarkSwitch: Switch
+    private var adj = Adjust()
+    private var camThread: HandlerThread? = null
+    private var camHandler: Handler? = null
+    private var cameraDevice: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var sensorOrientation = 90
+    private var previewW = 1280
+    private var previewH = 720
+    private var imageReader: ImageReader? = null
+    private var previewSurface: Surface? = null
+    @Volatile private var capturing = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = FrameLayout(this)
+        renderer = FilterRenderer(this) { tex, w, h -> startCamera(tex, w, h) }
+        glView = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(2)
+            setRenderer(renderer)
+            renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        }
+        renderer.glView = glView
+        root.addView(glView)
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0x66000000)
+            setPadding(16, 12, 16, 12); gravity = Gravity.CENTER_VERTICAL
+        }
+        val spinner = Spinner(this)
+        val names = FilterEngine.presets.map { it.first } +
+            getSharedPreferences("mypresets", MODE_PRIVATE).all.keys.sorted().map { "My: $it" }
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val name = names.getOrNull(pos) ?: return
+                if (name.startsWith("My: ")) {
+                    val csv = getSharedPreferences("mypresets", MODE_PRIVATE).getString(name.removePrefix("My: "), null) ?: return
+                    adj.copyFrom(Adjust.fromCsv(csv))
+                } else {
+                    adj.copyFrom(FilterEngine.presets.first { it.first == name }.second)
+                }
+                renderer.setAdjust(adj)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        top.addView(TextView(this).apply { text = "Preset: "; setTextColor(Color.WHITE) })
+        top.addView(spinner)
+        val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        root.addView(top, topParams)
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0x66000000)
+            setPadding(16, 12, 16, 20); gravity = Gravity.CENTER_VERTICAL
+        }
+        bottom.addView(Button(this).apply { text = "Edit Photo"; setOnClickListener { finish() } })
+        bottom.addView(Button(this).apply {
+            text = "TAKE PHOTO"; textSize = 18f
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener { takePhoto() }
+        })
+        watermarkSwitch = Switch(this).apply { text = "Time"; setTextColor(Color.WHITE); isChecked = true }
+        bottom.addView(watermarkSwitch)
+        root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        setContentView(root)
+    }
+
+    private fun onCaptured(raw: Bitmap) {
+        var bmp = raw
+        if (watermarkSwitch.isChecked) {
+            bmp = raw.copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = Canvas(bmp)
+            val stamp = SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date())
+            val tp = Paint().apply {
+                color = Color.WHITE; textSize = bmp.width / 22f; isAntiAlias = true
+                setShadowLayer(6f, 2f, 2f, Color.BLACK); typeface = Typeface.DEFAULT_BOLD
+            }
+            val tw = tp.measureText(stamp)
+            canvas.drawText(stamp, bmp.width - tw - bmp.width * 0.03f, bmp.height - bmp.height * 0.03f, tp)
+        }
+        try {
+            SaveHelper.saveJpeg(this, bmp)
+            Toast.makeText(this, "Photo saved", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun takePhoto() {
+        val s = session ?: return
+        val device = cameraDevice ?: return
+        if (capturing) return
+        capturing = true
+        try {
+            val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+            previewSurface?.let { builder.addTarget(it) }
+            imageReader?.surface?.let { builder.addTarget(it) }
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            builder.set(CaptureRequest.JPEG_QUALITY, 100.toByte())
+            builder.set(CaptureRequest.JPEG_ORIENTATION, sensorOrientation)
+            s.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {}, camHandler)
+        } catch (e: Exception) { capturing = false }
+    }
+
+    private fun onJpeg(bytes: ByteArray) {
+        capturing = false
+        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+        val wm = if (watermarkSwitch.isChecked)
+            SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date()) else null
+        val out = FilterEngine.render(src, adj, wm)
+        runOnUiThread {
+            try {
+                SaveHelper.saveJpeg(this, out)
+                Toast.makeText(this, "Photo saved (" + out.width + "x" + out.height + ")", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun startCamera(textureId: Int, texW: Int, texH: Int) {
+        // called on GL thread; texture size is view size, camera started below with its own size
+        runOnUiThread { openCamera() }
+    }
+
+    private fun openCamera() {
+        if (cameraDevice != null) return
+        val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        try {
+            var camId: String? = null
+            for (id in manager.cameraIdList) {
+                val chars = manager.getCameraCharacteristics(id)
+                if (chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) { camId = id; break }
+            }
+            if (camId == null) camId = manager.cameraIdList.firstOrNull() ?: return
+            val chars = manager.getCameraCharacteristics(camId)
+            sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+            val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: arrayOf()
+            var best = sizes.firstOrNull()
+            for (s in sizes) { if (s.width <= 1920 && s.height <= 1920 && best != null && s.width * s.height > best.width * best.height) best = s }
+            if (best != null) { previewW = best.width; previewH = best.height }
+            renderer.texWidth = previewW; renderer.texHeight = previewH
+            renderer.sensorOrientation = sensorOrientation
+            renderer.displayRotationDeg = when (windowManager.defaultDisplay.rotation) {
+                Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0
+            }
+            camThread = HandlerThread("cam").apply { start() }
+            camHandler = Handler(camThread!!.looper)
+            val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG) ?: arrayOf()
+            var big = jpegSizes.firstOrNull()
+            for (sz in jpegSizes) { if (big != null && sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
+            if (big != null) {
+                imageReader = ImageReader.newInstance(big.width, big.height, ImageFormat.JPEG, 2)
+                imageReader?.setOnImageAvailableListener({ reader ->
+                    val image = reader.acquireNextImage()
+                    val buffer = image.planes[0].buffer
+                    val bytes = ByteArray(buffer.remaining()); buffer.get(bytes)
+                    image.close()
+                    onJpeg(bytes)
+                }, camHandler)
+            }
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            manager.openCamera(camId, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    cameraDevice = device
+                    val st = renderer.surfaceTexture ?: return
+                    st.setDefaultBufferSize(previewW, previewH)
+                    val surface = Surface(st)
+                    previewSurface = surface
+                    val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                    builder.addTarget(surface)
+                    builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    device.createCaptureSession(if (imageReader != null) listOf(surface, imageReader!!.surface) else listOf(surface), object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(s: CameraCaptureSession) {
+                            session = s
+                            try { s.setRepeatingRequest(builder.build(), null, camHandler) } catch (e: Exception) {}
+                        }
+                        override fun onConfigureFailed(s: CameraCaptureSession) {}
+                    }, camHandler)
+                }
+                override fun onDisconnected(device: CameraDevice) { device.close() }
+                override fun onError(device: CameraDevice, error: Int) { device.close() }
+            }, camHandler)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Camera error: " + e.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume(); glView.onResume()
+        if (renderer.surfaceTexture != null) openCamera()
+    }
+
+    override fun onPause() {
+        try { session?.close(); cameraDevice?.close() } catch (e: Exception) {}
+        session = null; cameraDevice = null
+        camThread?.quitSafely(); camThread = null
+        glView.onPause(); super.onPause()
+    }
+}
+
+class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int, Int, Int) -> Unit) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
+    var surfaceTexture: SurfaceTexture? = null
+    var glView: GLSurfaceView? = null
+    var texWidth = 1280; var texHeight = 720
+    var sensorOrientation = 90; var displayRotationDeg = 0
+    private var texId = 0
+    private var program = 0
+    private var uTexLoc = 0; private var uMatLoc = 0
+    private var uSat = 0; private var uCon = 0; private var uBri = 0; private var uWarm = 0; private var uTint = 0; private var uFade = 0
+    @Volatile private var fSat = 1f; @Volatile private var fCon = 1f; @Volatile private var fBri = 0f
+    @Volatile private var fWarm = 0f; @Volatile private var fTint = 0f; @Volatile private var fFade = 0f
+    @Volatile private var captureCb: ((Bitmap) -> Unit)? = null
+    private var viewW = 1; private var viewH = 1
+    private val stMatrix = FloatArray(16)
+
+    private val vertexShader = """
+        attribute vec4 aPos; attribute vec2 aCoord; uniform mat4 uMat; varying vec2 vCoord;
+        void main() { gl_Position = aPos; vCoord = (uMat * vec4(aCoord, 0.0, 1.0)).xy; }
+    """
+    private val fragmentShader = """
+        #extension GL_OES_EGL_image_external : require
+        precision mediump float; varying vec2 vCoord; uniform samplerExternalOES uTex;
+        uniform float uSat; uniform float uCon; uniform float uBri; uniform float uWarm; uniform float uTint; uniform float uFade;
+        void main() {
+            vec3 c = texture2D(uTex, vCoord).rgb;
+            float l = dot(c, vec3(0.299, 0.587, 0.114));
+            c = mix(vec3(l), c, uSat);
+            c = (c - 0.5) * uCon * (1.0 - uFade * 0.25) + 0.5 + uBri + uFade * 0.2;
+            c.r *= 1.0 + uWarm * 0.5 - uTint * 0.25;
+            c.g *= 1.0 + uTint * 0.5;
+            c.b *= 1.0 - uWarm * 0.5 - uTint * 0.25;
+            gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+        }
+    """
+
+    fun setAdjust(a: Adjust) {
+        fSat = 1f + a.saturation / 100f; fCon = 1f + a.contrast / 100f; fBri = a.brightness / 100f
+        fWarm = a.warmth / 100f; fTint = a.tint / 100f; fFade = a.fade / 100f
+    }
+
+    fun requestCapture(cb: (Bitmap) -> Unit) { captureCb = cb; glView?.requestRender() }
+
+    private fun loadShader(type: Int, code: String): Int {
+        val s = GLES20.glCreateShader(type); GLES20.glShaderSource(s, code); GLES20.glCompileShader(s); return s
+    }
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        val textures = IntArray(1); GLES20.glGenTextures(1, textures, 0); texId = textures[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        surfaceTexture = SurfaceTexture(texId)
+        surfaceTexture?.setOnFrameAvailableListener(this)
+        program = GLES20.glCreateProgram()
+        GLES20.glAttachShader(program, loadShader(GLES20.GL_VERTEX_SHADER, vertexShader))
+        GLES20.glAttachShader(program, loadShader(GLES20.GL_FRAGMENT_SHADER, fragmentShader))
+        GLES20.glLinkProgram(program)
+        uTexLoc = GLES20.glGetUniformLocation(program, "uTex"); uMatLoc = GLES20.glGetUniformLocation(program, "uMat")
+        uSat = GLES20.glGetUniformLocation(program, "uSat"); uCon = GLES20.glGetUniformLocation(program, "uCon")
+        uBri = GLES20.glGetUniformLocation(program, "uBri"); uWarm = GLES20.glGetUniformLocation(program, "uWarm")
+        uTint = GLES20.glGetUniformLocation(program, "uTint"); uFade = GLES20.glGetUniformLocation(program, "uFade")
+        onTextureReady(texId, texWidth, texHeight)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        viewW = width; viewH = height; GLES20.glViewport(0, 0, width, height)
+    }
+
+    override fun onFrameAvailable(st: SurfaceTexture?) { glView?.requestRender() }
+
+    override fun onDrawFrame(gl: GL10?) {
+        surfaceTexture?.updateTexImage()
+        surfaceTexture?.getTransformMatrix(stMatrix)
+        // build rotation + center-crop matrix
+        val total = (sensorOrientation - displayRotationDeg + 360) % 360
+        val rot = FloatArray(16); Matrix.setIdentityM(rot, 0)
+        Matrix.translateM(rot, 0, 0.5f, 0.5f, 0f)
+        Matrix.rotateM(rot, 0, total.toFloat(), 0f, 0f, 1f)
+        // crop: after rotation, texture dims swap if 90/270
+        val tw = if (total == 90 || total == 270) texHeight.toFloat() else texWidth.toFloat()
+        val th = if (total == 90 || total == 270) texWidth.toFloat() else texHeight.toFloat()
+        val ta = tw / th; val va = viewW.toFloat() / viewH
+        var sx = 1f; var sy = 1f
+        if (ta > va) sx = va / ta else sy = ta / va
+        Matrix.scaleM(rot, 0, sx, sy, 1f)
+        Matrix.translateM(rot, 0, -0.5f, -0.5f, 0f)
+        val finalM = FloatArray(16); Matrix.multiplyMM(finalM, 0, stMatrix, 0, rot, 0)
+
+        GLES20.glClearColor(0f, 0f, 0f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glUseProgram(program)
+        val verts = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
+        val coords = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+        val vb = ByteBuffer.allocateDirect(verts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer(); vb.put(verts); vb.position(0)
+        val cb = ByteBuffer.allocateDirect(coords.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer(); cb.put(coords); cb.position(0)
+        val aPos = GLES20.glGetAttribLocation(program, "aPos"); val aCoord = GLES20.glGetAttribLocation(program, "aCoord")
+        GLES20.glEnableVertexAttribArray(aPos); GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, vb)
+        GLES20.glEnableVertexAttribArray(aCoord); GLES20.glVertexAttribPointer(aCoord, 2, GLES20.GL_FLOAT, false, 0, cb)
+        GLES20.glUniformMatrix4fv(uMatLoc, 1, false, finalM, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId)
+        GLES20.glUniform1i(uTexLoc, 0)
+        GLES20.glUniform1f(uSat, fSat); GLES20.glUniform1f(uCon, fCon); GLES20.glUniform1f(uBri, fBri)
+        GLES20.glUniform1f(uWarm, fWarm); GLES20.glUniform1f(uTint, fTint); GLES20.glUniform1f(uFade, fFade)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+        val cbk = captureCb
+        if (cbk != null) {
+            captureCb = null
+            val buf = ByteBuffer.allocateDirect(viewW * viewH * 4).order(ByteOrder.nativeOrder())
+            GLES20.glReadPixels(0, 0, viewW, viewH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
+            val bmp = Bitmap.createBitmap(viewW, viewH, Bitmap.Config.ARGB_8888)
+            buf.rewind(); bmp.copyPixelsFromBuffer(buf)
+            val m = android.graphics.Matrix(); m.postScale(1f, -1f)
+            val flipped = Bitmap.createBitmap(bmp, 0, 0, viewW, viewH, m, true)
+            (ctx as Activity).runOnUiThread { cbk(flipped) }
+        }
+    }
+}

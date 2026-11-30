@@ -1,0 +1,61 @@
+package com.wandi.camera
+
+import android.graphics.*
+
+object FilterEngine {
+    val presets: List<Pair<String, Adjust>> = listOf(
+        "Normal" to Adjust(),
+        "Vivid" to Adjust(5, 25, 45, 0, 0, 0),
+        "Warm" to Adjust(5, 5, 10, 55, 0, 0),
+        "Cool" to Adjust(0, 5, 5, -55, 0, 0),
+        "B&W" to Adjust(0, 15, -100, 0, 0, 0),
+        "Vintage" to Adjust(5, -10, -25, 35, 0, 35),
+        "Fade" to Adjust(10, -25, -15, 0, 0, 55),
+        "Drama" to Adjust(-5, 45, -10, 0, 0, 0),
+        "Soft" to Adjust(15, -15, 5, 10, 0, 20),
+        "Sunset" to Adjust(5, 10, 25, 70, 10, 0),
+        "Forest" to Adjust(0, 10, 20, -15, 25, 0),
+        "Food" to Adjust(10, 15, 35, 25, 0, 0),
+        "Portrait" to Adjust(10, 0, -5, 15, 5, 10),
+        "Night" to Adjust(25, 10, 10, -20, 0, 0),
+        "Mono Fade" to Adjust(10, 0, -100, 0, 0, 40),
+        "Golden" to Adjust(10, 5, 15, 85, 0, 5)
+    )
+
+    fun buildMatrix(a: Adjust): ColorMatrix {
+        val m = ColorMatrix()
+        m.setSaturation(1f + a.saturation / 100f)
+        val c = 1f + a.contrast / 100f
+        val off = (-0.5f * c + 0.5f) * 255f + a.brightness * 2.55f + a.fade * 0.55f
+        val fadeScale = 1f - a.fade / 100f * 0.25f
+        m.postConcat(ColorMatrix(floatArrayOf(
+            c * fadeScale, 0f, 0f, 0f, off,
+            0f, c * fadeScale, 0f, 0f, off,
+            0f, 0f, c * fadeScale, 0f, off,
+            0f, 0f, 0f, 1f, 0f)))
+        val w = a.warmth / 200f
+        val t = a.tint / 200f
+        m.postConcat(ColorMatrix(floatArrayOf(
+            1f + w - t / 2, 0f, 0f, 0f, 0f,
+            0f, 1f + t, 0f, 0f, 0f,
+            0f, 0f, 1f - w - t / 2, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f)))
+        return m
+    }
+
+    fun render(src: Bitmap, a: Adjust, watermark: String?): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(buildMatrix(a)) }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        if (watermark != null) {
+            val tp = Paint().apply {
+                color = Color.WHITE; textSize = src.width / 22f; isAntiAlias = true
+                setShadowLayer(6f, 2f, 2f, Color.BLACK); typeface = Typeface.DEFAULT_BOLD
+            }
+            val tw = tp.measureText(watermark)
+            canvas.drawText(watermark, src.width - tw - src.width * 0.03f, src.height - src.height * 0.03f, tp)
+        }
+        return out
+    }
+}

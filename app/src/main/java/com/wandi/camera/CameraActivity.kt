@@ -193,15 +193,16 @@ class CameraActivity : Activity() {
         val wm = if (watermarkSwitch.isChecked)
             SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date()) else null
         val out = FilterEngine.render(src, adj, wm)
-        runOnUiThread {
-            try {
-                SaveHelper.saveJpeg(this, out)
-                Toast.makeText(this, "Photo saved (" + out.width + "x" + out.height + ")", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show()
-            }
-            renderer.frozen = false
+        // Save HERE on the camera thread, NOT on the UI thread: compressing a
+        // huge JPEG on the main thread blocked it for seconds, so the 1-second
+        // unfreeze timer could not run and the screen stayed frozen (v1.2.0 bug).
+        try {
+            SaveHelper.saveJpeg(this, out)
+            runOnUiThread { Toast.makeText(this, "Photo saved (" + out.width + "x" + out.height + ")", Toast.LENGTH_SHORT).show() }
+        } catch (e: Exception) {
+            runOnUiThread { Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show() }
         }
+        renderer.frozen = false
     }
 
     private fun startCamera(textureId: Int, texW: Int, texH: Int) {

@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Gravity
+import android.graphics.drawable.GradientDrawable
 import android.graphics.ImageFormat
 import android.media.ImageReader
 import android.view.Surface
@@ -54,10 +55,16 @@ class CameraActivity : Activity() {
         root.addView(glView)
 
         val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0x66000000)
-            setPadding(16, 12, 16, 12); gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(24, 18, 24, 12); gravity = Gravity.CENTER_VERTICAL
         }
-        val spinner = Spinner(this)
+        val spinner = Spinner(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE; cornerRadius = 60f
+                setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
+            }
+            setPadding(28, 6, 12, 6)
+        }
         val names = FilterEngine.presets.map { it.first } +
             getSharedPreferences("mypresets", MODE_PRIVATE).all.keys.sorted().map { "My: $it" }
         spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
@@ -74,22 +81,43 @@ class CameraActivity : Activity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        top.addView(TextView(this).apply { text = "Preset: "; setTextColor(Color.WHITE) })
+        top.addView(TextView(this).apply { text = ""; })
         top.addView(spinner)
         val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
         root.addView(top, topParams)
 
         val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0x66000000)
-            setPadding(16, 12, 16, 20); gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(28, 12, 28, 30); gravity = Gravity.CENTER_VERTICAL
         }
-        bottom.addView(Button(this).apply { text = "Edit Photo"; setOnClickListener { finish() } })
-        bottom.addView(Button(this).apply {
-            text = "TAKE PHOTO"; textSize = 18f
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val density = resources.displayMetrics.density
+        fun dpv(v: Int) = (v * density).toInt()
+        val editBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_gallery)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(dpv(54), dpv(54))
+            setOnClickListener { finish() }
+        }
+        bottom.addView(editBtn)
+        val spacer1 = View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
+        bottom.addView(spacer1)
+        val shutter = ShutterView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpv(78), dpv(78))
             setOnClickListener { takePhoto() }
-        })
-        watermarkSwitch = Switch(this).apply { text = "Time"; setTextColor(Color.WHITE); isChecked = true }
+        }
+        bottom.addView(shutter)
+        val spacer2 = View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
+        bottom.addView(spacer2)
+        watermarkSwitch = Switch(this).apply {
+            text = "Time"; setTextColor(Color.WHITE); isChecked = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE; cornerRadius = 60f
+                setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
+            }
+            setPadding(20, 6, 12, 6)
+        }
         bottom.addView(watermarkSwitch)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
@@ -348,4 +376,20 @@ class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int,
             (ctx as Activity).runOnUiThread { cbk(flipped) }
         }
     }
+}
+
+
+class ShutterView(ctx: android.content.Context) : View(ctx) {
+    private val ringPaint = Paint().apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 10f; isAntiAlias = true }
+    private val innerPaint = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL; isAntiAlias = true }
+    init { isClickable = true; isFocusable = true }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f; val cy = height / 2f
+        val rOuter = minOf(width, height) / 2f - 6f
+        innerPaint.color = if (isPressed) 0xFFCCCCCC.toInt() else Color.WHITE
+        canvas.drawCircle(cx, cy, rOuter - 12f, innerPaint)
+        canvas.drawCircle(cx, cy, rOuter, ringPaint)
+    }
+    override fun onPressedChanged(pressed: Boolean) { super.onPressedChanged(pressed); invalidate() }
 }

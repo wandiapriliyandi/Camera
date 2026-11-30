@@ -14,6 +14,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
+import android.view.ViewGroup
+import android.graphics.drawable.GradientDrawable
 import android.widget.*
 import java.io.File
 import java.io.FileOutputStream
@@ -98,6 +100,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("useSd", on).apply() }
         }
         root.addView(sdSwitch)
+        styleModern(scroll)
         setContentView(scroll)
 
         if (!autoOpened) {
@@ -274,4 +277,24 @@ object SaveHelper {
         FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         return Uri.fromFile(f)
     }
+}
+
+
+fun styleModern(v: View) {
+    if (v is Button) {
+        v.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE; cornerRadius = 44f
+            setColor(0xFF2B2B2E.toInt())
+        }
+        v.setTextColor(Color.WHITE)
+        v.isAllCaps = false
+    }
+    if (v is Spinner) {
+        v.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE; cornerRadius = 44f
+            setColor(0xFF2B2B2E.toInt())
+        }
+        v.setPadding(28, 10, 12, 10)
+    }
+    if (v is ViewGroup) for (i in 0 until v.childCount) styleModern(v.getChildAt(i))
 }

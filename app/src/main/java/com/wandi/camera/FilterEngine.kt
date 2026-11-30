@@ -73,56 +73,16 @@ object FilterEngine {
         return bmp
     }
 
-    // Detail trick for phone cameras ("Detail 4x"): two unsharp-mask passes
-    // (fine edges + local contrast) so the photo stays clear when zoomed,
-    // Output size is normalised to 4K class (4000 px long side).
-    private fun unsharp(srcBmp: Bitmap, divisor: Int, amount: Float): Bitmap {
-        val w = srcBmp.width; val h = srcBmp.height
-        val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / divisor), maxOf(1, h / divisor), true)
-        val blur = Bitmap.createScaledBitmap(small, w, h, true)
-        val sp = IntArray(w * h); val bp = IntArray(w * h)
-        srcBmp.getPixels(sp, 0, w, 0, 0, w, h)
-        blur.getPixels(bp, 0, w, 0, 0, w, h)
-        for (i in sp.indices) {
-            val sv = sp[i]; val bv = bp[i]
-            val sr = (sv shr 16) and 0xFF; val sg = (sv shr 8) and 0xFF; val sb = sv and 0xFF
-            val br = (bv shr 16) and 0xFF; val bg = (bv shr 8) and 0xFF; val bb = bv and 0xFF
-            val r = (sr + amount * (sr - br)).toInt().coerceIn(0, 255)
-            val g = (sg + amount * (sg - bg)).toInt().coerceIn(0, 255)
-            val bl = (sb + amount * (sb - bb)).toInt().coerceIn(0, 255)
-            sp[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
-        }
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(sp, 0, w, 0, 0, w, h)
-        return out
-    }
-
-    // Gentle denoise: blend the photo with a soft-blurred copy to calm the
-    // sensor grain BEFORE sharpening (strong sharpening alone amplified the
-    // indoor noise and made v1.1.6 photos look worse - Wandi's test).
-    private fun denoise(srcBmp: Bitmap): Bitmap {
-        val w = srcBmp.width; val h = srcBmp.height
-        val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / 10), maxOf(1, h / 10), true)
-        val blur = Bitmap.createScaledBitmap(small, w, h, true)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawBitmap(srcBmp, 0f, 0f, null)
-        val paint = Paint().apply { alpha = 90 }
-        canvas.drawBitmap(blur, 0f, 0f, paint)
-        return out
-    }
-
+    // Zoom-safe output (Wandi's definition of "detail"): NO sharpening and
+    // NO contrast tricks - the photo stays natural. The saved picture is
+    // upscaled SMOOTHLY in two steps to 8000 px on the long side, so when
+    // the viewer zooms in, the image does not break into blocks.
     fun enhanceDetail(srcBmp: Bitmap): Bitmap {
-        var bmp = denoise(srcBmp)
-        bmp = unsharp(bmp, 8, 0.55f)
-        // Output size stays 4K class: long side normalised to 4000 px
-        // (up if the sensor photo is smaller, down if it is bigger).
-        val longSide = maxOf(bmp.width, bmp.height)
-        val f = 4000.0 / longSide
-        if (f < 0.97 || f > 1.03) {
-            val fc = minOf(4.0, f)
-            bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * fc).toInt(), (bmp.height * fc).toInt(), true)
-        }
-        return bmp
+        val longSide = maxOf(srcBmp.width, srcBmp.height)
+        if (longSide >= 8000) return srcBmp
+        val f = 8000.0 / longSide
+        val sf = kotlin.math.sqrt(f)
+        val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
+        return Bitmap.createScaledBitmap(mid, (srcBmp.width * f).toInt(), (srcBmp.height * f).toInt(), true)
     }
 }

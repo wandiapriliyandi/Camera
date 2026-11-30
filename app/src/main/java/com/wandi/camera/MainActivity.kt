@@ -163,7 +163,7 @@ class MainActivity : Activity() {
         if (requestCode == 7 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) openCamera()
     }
 
-    private fun openCamera() { startActivity(Intent(this, CameraActivity::class.java)) }
+    private fun openCamera() { startActivity(Intent(this, CameraActivity::class.java)); finish() }
 
     fun allPresetNames(): List<String> {
         val custom = getSharedPreferences("mypresets", MODE_PRIVATE).all.keys.sorted()

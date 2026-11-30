@@ -9,11 +9,8 @@ android {
         applicationId 'com.wandi.camera'
         minSdk 24
         targetSdk 34
-        versionCode 33
-        versionName '1.5.3'
-        // ARM phones only (Redmi 9T etc.) - drops the x86 ML Kit libraries
-        // that bloated the APK to ~81 MB
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        versionCode 34
+        versionName '1.5.4'
     }
     signingConfigs {
         fixed {
@@ -32,8 +29,4 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
-}
-
-dependencies {
-    implementation 'com.google.mlkit:segmentation-selfie:16.0.0-beta6'
 }

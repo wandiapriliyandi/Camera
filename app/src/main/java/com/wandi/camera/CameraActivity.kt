@@ -148,7 +148,9 @@ class CameraActivity : Activity() {
         // Freeze the preview for a moment as the "photo taken" sign,
         // like a real camera app.
         renderer.frozen = true
-        // The freeze ends when the save finishes (success or fail), not on a timer.
+        // The freeze ends when the save finishes - but NEVER longer than
+        // 1 second (Wandi: a stuck save froze the camera continuously).
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ renderer.frozen = false }, 1000)
         val s = session ?: return
         val device = cameraDevice ?: return
         if (capturing) return
@@ -183,7 +185,7 @@ class CameraActivity : Activity() {
                 val m = android.graphics.Matrix().apply { postRotate(deg) }
                 src = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
             }
-        } catch (e: Exception) { }
+        } catch (e: Throwable) { }
         val wm = if (watermarkSwitch.isChecked)
             SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date()) else null
         val out = FilterEngine.render(src, adj, wm)

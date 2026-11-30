@@ -60,4 +60,46 @@ object FilterEngine {
         }
         return out
     }
+
+    private fun finishRender(bmp: Bitmap, watermark: String?): Bitmap {
+        if (watermark == null) return bmp
+        val canvas = Canvas(bmp)
+        val tp = Paint().apply {
+            color = Color.WHITE; textSize = bmp.width / 22f; isAntiAlias = true
+            setShadowLayer(6f, 2f, 2f, Color.BLACK); typeface = Typeface.DEFAULT_BOLD
+        }
+        val tw = tp.measureText(watermark)
+        canvas.drawText(watermark, bmp.width - tw - bmp.width * 0.03f, bmp.height - bmp.height * 0.03f, tp)
+        return bmp
+    }
+
+    // Detail trick for phone cameras: unsharp mask (real edge clarity, so the
+    // photo stays clear when zoomed) + a filtered upscale towards 6000 px on
+    // the long side when the sensor photo is smaller.
+    fun enhanceDetail(srcBmp: Bitmap): Bitmap {
+        val w = srcBmp.width; val h = srcBmp.height
+        val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / 8), maxOf(1, h / 8), true)
+        val blur = Bitmap.createScaledBitmap(small, w, h, true)
+        val sp = IntArray(w * h); val bp = IntArray(w * h)
+        srcBmp.getPixels(sp, 0, w, 0, 0, w, h)
+        blur.getPixels(bp, 0, w, 0, 0, w, h)
+        val amount = 0.85f
+        for (i in sp.indices) {
+            val sv = sp[i]; val bv = bp[i]
+            val sr = (sv shr 16) and 0xFF; val sg = (sv shr 8) and 0xFF; val sb = sv and 0xFF
+            val br = (bv shr 16) and 0xFF; val bg = (bv shr 8) and 0xFF; val bb = bv and 0xFF
+            val r = (sr + amount * (sr - br)).toInt().coerceIn(0, 255)
+            val g = (sg + amount * (sg - bg)).toInt().coerceIn(0, 255)
+            val bl = (sb + amount * (sb - bb)).toInt().coerceIn(0, 255)
+            sp[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
+        }
+        var sharp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        sharp.setPixels(sp, 0, w, 0, 0, w, h)
+        val longSide = maxOf(w, h)
+        if (longSide < 6000) {
+            val f = minOf(2.0, 6000.0 / longSide)
+            sharp = Bitmap.createScaledBitmap(sharp, (w * f).toInt(), (h * f).toInt(), true)
+        }
+        return sharp
+    }
 }

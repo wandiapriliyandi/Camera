@@ -136,29 +136,31 @@ class CameraActivity : Activity() {
             setPadding(20, 6, 12, 6)
         }
         bottom.addView(watermarkSwitch)
-        // Zoom row (v1.6.0, Wandi's order): slider 1x-8x above the bottom
-        // bar. Digital zoom via the sensor crop region - preview, focus and
-        // the photo all zoom together, then the 3x save-upscale keeps the
-        // zoomed photo smooth.
-        val zoomRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(28, 4, 28, 0)
+        // Zoom rail (Wandi's layout order): a VERTICAL slider on the
+        // RIGHT side of the screen, running top-to-bottom. Slide up =
+        // zoom in. (Android SeekBar is horizontal, so it is rotated -90.)
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
         }
         zoomLabel = android.widget.TextView(this).apply {
-            text = "1.0x"; setTextColor(Color.WHITE); textSize = 14f
+            text = "1.0x"; setTextColor(Color.WHITE); textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(18, 8, 18, 8)
+            setPadding(14, 7, 14, 7)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE; cornerRadius = 40f
                 setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
             }
         }
-        zoomRow.addView(zoomLabel)
+        rail.addView(zoomLabel)
+        val railBox = android.widget.FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dpv(48), dpv(300)).apply { topMargin = 12 }
+        }
         val zoomSeek = android.widget.SeekBar(this).apply {
             max = 700
             progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 16 }
+            layoutParams = android.widget.FrameLayout.LayoutParams(dpv(300), dpv(48), Gravity.CENTER)
+            rotation = -90f
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                     zoomFactor = 1f + progress / 100f
@@ -169,11 +171,10 @@ class CameraActivity : Activity() {
                 override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
             })
         }
-        zoomRow.addView(zoomSeek)
-        val bottomWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        bottomWrap.addView(zoomRow)
-        bottomWrap.addView(bottom)
-        root.addView(bottomWrap, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        railBox.addView(zoomSeek)
+        rail.addView(railBox)
+        root.addView(rail, FrameLayout.LayoutParams(-2, -2, Gravity.RIGHT or Gravity.CENTER_VERTICAL).apply { rightMargin = 4 })
+        root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         // Capture sign (Wandi's choice): a green dot at the TOP of the screen
         // that lights up when the shutter is pressed, then disappears.
         // No freeze, no flash.

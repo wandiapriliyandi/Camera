@@ -73,17 +73,16 @@ object FilterEngine {
         return bmp
     }
 
-    // Detail trick for phone cameras: unsharp mask (real edge clarity, so the
-    // photo stays clear when zoomed) + a filtered upscale towards 6000 px on
-    // the long side when the sensor photo is smaller.
-    fun enhanceDetail(srcBmp: Bitmap): Bitmap {
+    // Detail trick for phone cameras ("Detail 4x"): two unsharp-mask passes
+    // (fine edges + local contrast) so the photo stays clear when zoomed,
+    // then a filtered upscale up to 4x towards 8000 px on the long side.
+    private fun unsharp(srcBmp: Bitmap, divisor: Int, amount: Float): Bitmap {
         val w = srcBmp.width; val h = srcBmp.height
-        val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / 8), maxOf(1, h / 8), true)
+        val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / divisor), maxOf(1, h / divisor), true)
         val blur = Bitmap.createScaledBitmap(small, w, h, true)
         val sp = IntArray(w * h); val bp = IntArray(w * h)
         srcBmp.getPixels(sp, 0, w, 0, 0, w, h)
         blur.getPixels(bp, 0, w, 0, 0, w, h)
-        val amount = 0.85f
         for (i in sp.indices) {
             val sv = sp[i]; val bv = bp[i]
             val sr = (sv shr 16) and 0xFF; val sg = (sv shr 8) and 0xFF; val sb = sv and 0xFF
@@ -93,13 +92,19 @@ object FilterEngine {
             val bl = (sb + amount * (sb - bb)).toInt().coerceIn(0, 255)
             sp[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
         }
-        var sharp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        sharp.setPixels(sp, 0, w, 0, 0, w, h)
-        val longSide = maxOf(w, h)
-        if (longSide < 6000) {
-            val f = minOf(2.0, 6000.0 / longSide)
-            sharp = Bitmap.createScaledBitmap(sharp, (w * f).toInt(), (h * f).toInt(), true)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(sp, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    fun enhanceDetail(srcBmp: Bitmap): Bitmap {
+        var bmp = unsharp(srcBmp, 6, 1.3f)
+        bmp = unsharp(bmp, 16, 0.9f)
+        val longSide = maxOf(bmp.width, bmp.height)
+        if (longSide < 8000) {
+            val f = minOf(4.0, 8000.0 / longSide)
+            if (f > 1.05) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt(), (bmp.height * f).toInt(), true)
         }
-        return sharp
+        return bmp
     }
 }

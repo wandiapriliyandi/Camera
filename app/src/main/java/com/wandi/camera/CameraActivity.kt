@@ -151,10 +151,8 @@ class CameraActivity : Activity() {
     private fun takePhoto() {
         // Freeze the preview for a moment as the "photo taken" sign,
         // like a real camera app.
-        renderer.frozen = true
-        // The freeze ends when the save finishes - but NEVER longer than
-        // 1 second (Wandi: a stuck save froze the camera continuously).
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ renderer.frozen = false }, 1000)
+        // No freeze feature anymore (removed in v1.2.3 at Wandi's order -
+        // the screen kept freezing after each photo).
         val s = session ?: return
         val device = cameraDevice ?: return
         if (capturing) return
@@ -168,12 +166,12 @@ class CameraActivity : Activity() {
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
             builder.set(CaptureRequest.JPEG_ORIENTATION, sensorOrientation)
             s.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {}, camHandler)
-        } catch (e: Exception) { capturing = false; renderer.frozen = false }
+        } catch (e: Exception) { capturing = false }
     }
 
     private fun onJpeg(bytes: ByteArray) {
         capturing = false
-        var src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { renderer.frozen = false; return }
+        var src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
         // Portrait output: if the JPEG pixels are landscape but EXIF says the
         // shot was rotated (90/270), rotate the bitmap so the file is portrait.
         try {
@@ -202,7 +200,6 @@ class CameraActivity : Activity() {
         } catch (e: Exception) {
             runOnUiThread { Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show() }
         }
-        renderer.frozen = false
     }
 
     private fun startCamera(textureId: Int, texW: Int, texH: Int) {
@@ -312,7 +309,6 @@ class CameraActivity : Activity() {
 }
 
 class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int, Int, Int) -> Unit) : GLSurfaceView.Renderer, SurfaceTexture.OnFrameAvailableListener {
-    @Volatile var frozen = false
     var surfaceTexture: SurfaceTexture? = null
     var glView: GLSurfaceView? = null
     var texWidth = 1280; var texHeight = 720
@@ -383,7 +379,7 @@ class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int,
     override fun onFrameAvailable(st: SurfaceTexture?) { glView?.requestRender() }
 
     override fun onDrawFrame(gl: GL10?) {
-        if (!frozen) surfaceTexture?.updateTexImage()
+        surfaceTexture?.updateTexImage()
         surfaceTexture?.getTransformMatrix(stMatrix)
         // build rotation + center-crop matrix
         val total = (sensorOrientation - displayRotationDeg + 360) % 360

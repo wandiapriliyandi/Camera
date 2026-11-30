@@ -9,13 +9,22 @@ android {
         applicationId 'com.wandi.camera'
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName '1.1.0'
+        versionCode 3
+        versionName '1.1.1'
+    }
+    signingConfigs {
+        fixed {
+            storeFile rootProject.file('release.keystore')
+            storePassword 'camera123'
+            keyAlias 'camera'
+            keyPassword 'camera123'
+            storeType 'PKCS12'
+        }
     }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.fixed
         }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

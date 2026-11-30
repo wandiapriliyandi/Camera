@@ -391,5 +391,5 @@ class ShutterView(ctx: android.content.Context) : View(ctx) {
         canvas.drawCircle(cx, cy, rOuter - 12f, innerPaint)
         canvas.drawCircle(cx, cy, rOuter, ringPaint)
     }
-    override fun onPressedChanged(pressed: Boolean) { super.onPressedChanged(pressed); invalidate() }
+    override fun setPressed(pressed: Boolean) { super.setPressed(pressed); invalidate() }
 }

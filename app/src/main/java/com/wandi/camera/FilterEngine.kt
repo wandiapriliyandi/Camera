@@ -86,7 +86,7 @@ object FilterEngine {
                 setShadowLayer(6f, 2f, 2f, Color.BLACK); typeface = Typeface.DEFAULT_BOLD
             }
             val tw = tp.measureText(watermark)
-            canvas.drawText(watermark, src.width - tw - src.width * 0.03f, src.height - src.height * 0.03f, tp)
+            Canvas(out).drawText(watermark, src.width - tw - src.width * 0.03f, src.height - src.height * 0.03f, tp)
         }
         return out
     }

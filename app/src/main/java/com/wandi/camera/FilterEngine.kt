@@ -75,7 +75,7 @@ object FilterEngine {
 
     // Detail trick for phone cameras ("Detail 4x"): two unsharp-mask passes
     // (fine edges + local contrast) so the photo stays clear when zoomed,
-    // then a filtered upscale up to 4x towards 8000 px on the long side.
+    // Output size is normalised to 4K class (4000 px long side).
     private fun unsharp(srcBmp: Bitmap, divisor: Int, amount: Float): Bitmap {
         val w = srcBmp.width; val h = srcBmp.height
         val small = Bitmap.createScaledBitmap(srcBmp, maxOf(1, w / divisor), maxOf(1, h / divisor), true)
@@ -100,10 +100,13 @@ object FilterEngine {
     fun enhanceDetail(srcBmp: Bitmap): Bitmap {
         var bmp = unsharp(srcBmp, 6, 1.3f)
         bmp = unsharp(bmp, 16, 0.9f)
+        // Output size stays 4K class: long side normalised to 4000 px
+        // (up if the sensor photo is smaller, down if it is bigger).
         val longSide = maxOf(bmp.width, bmp.height)
-        if (longSide < 8000) {
-            val f = minOf(4.0, 8000.0 / longSide)
-            if (f > 1.05) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt(), (bmp.height * f).toInt(), true)
+        val f = 4000.0 / longSide
+        if (f < 0.97 || f > 1.03) {
+            val fc = minOf(4.0, f)
+            bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * fc).toInt(), (bmp.height * fc).toInt(), true)
         }
         return bmp
     }

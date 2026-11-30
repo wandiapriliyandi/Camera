@@ -15,6 +15,8 @@ import android.view.Gravity
 import android.graphics.drawable.GradientDrawable
 import android.graphics.ImageFormat
 import android.media.ImageReader
+import android.provider.MediaStore
+import android.widget.ImageView
 import android.view.Surface
 import android.view.View
 import android.widget.*
@@ -30,6 +32,8 @@ class CameraActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: FilterRenderer
     private lateinit var greenDot: View
+    private lateinit var galleryBtn: ImageButton
+    private var lastPhotoUri: android.net.Uri? = null
     private lateinit var watermarkSwitch: Switch
     private var adj = Adjust()
     private var camThread: HandlerThread? = null
@@ -97,15 +101,17 @@ class CameraActivity : Activity() {
         }
         val density = resources.displayMetrics.density
         fun dpv(v: Int) = (v * density).toInt()
-        val editBtn = ImageButton(this).apply {
+        galleryBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_gallery)
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
             }
             layoutParams = LinearLayout.LayoutParams(dpv(54), dpv(54))
-            setOnClickListener { finish() }
+            // Opens the LAST photo taken (stock-camera behaviour), not the editor.
+            setOnClickListener { openLastPhoto() }
         }
-        bottom.addView(editBtn)
+        bottom.addView(galleryBtn)
         val spacer1 = View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) }
         bottom.addView(spacer1)
         val shutter = ShutterView(this).apply {
@@ -214,8 +220,11 @@ class CameraActivity : Activity() {
         // huge JPEG on the main thread blocked it for seconds, so the 1-second
         // unfreeze timer could not run and the screen stayed frozen (v1.2.0 bug).
         try {
-            SaveHelper.saveJpeg(this, out)
-            runOnUiThread { Toast.makeText(this, "Photo saved (" + out.width + "x" + out.height + ")", Toast.LENGTH_SHORT).show() }
+            lastPhotoUri = SaveHelper.saveJpeg(this, out)
+            runOnUiThread {
+                Toast.makeText(this, "Photo saved (" + out.width + "x" + out.height + ")", Toast.LENGTH_SHORT).show()
+                setGalleryThumb(out)
+            }
         } catch (e: Exception) {
             runOnUiThread { Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show() }
         }
@@ -314,8 +323,55 @@ class CameraActivity : Activity() {
         }
     }
 
+    private fun queryLatestPhotoUri(): android.net.Uri? {
+        return try {
+            val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            contentResolver.query(uri, arrayOf(MediaStore.Images.Media._ID), null, null,
+                MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { c ->
+                if (c.moveToFirst()) android.content.ContentUris.withAppendedId(uri, c.getLong(0)) else null
+            }
+        } catch (e: Exception) { null }
+    }
+
+    private fun openLastPhoto() {
+        val uri = lastPhotoUri ?: queryLatestPhotoUri()
+        if (uri == null) { finish(); return }
+        try {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "image/*")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+        } catch (e: Exception) { finish() }
+    }
+
+    private fun setGalleryThumb(bmp: Bitmap) {
+        try {
+            val sz = 240
+            val scaled = Bitmap.createScaledBitmap(bmp, sz, sz, true)
+            galleryBtn.setImageBitmap(scaled)
+            galleryBtn.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            galleryBtn.clipToOutline = true
+        } catch (e: Exception) { }
+    }
+
+    private fun refreshGalleryThumb() {
+        if (lastPhotoUri == null) lastPhotoUri = queryLatestPhotoUri()
+        val uri = lastPhotoUri ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                val bmp = contentResolver.loadThumbnail(uri, android.util.Size(240, 240), null)
+                setGalleryThumb(bmp)
+            } catch (e: Exception) { }
+        }
+    }
+
     override fun onResume() {
         super.onResume(); glView.onResume()
+        refreshGalleryThumb()
         // Camera reopens via onSurfaceCreated with the NEW SurfaceTexture.
         // (Reopening here used the stale pre-pause texture -> black screen
         // after switching apps.)

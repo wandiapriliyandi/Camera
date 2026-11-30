@@ -276,17 +276,12 @@ class CameraActivity : Activity() {
             camThread = HandlerThread("cam").apply { start() }
             camHandler = Handler(camThread!!.looper)
             val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG) ?: arrayOf()
-            // Prefer the real 48 MP size (8000x6000) - Wandi's Redmi 9T main
-            // camera is 48 MP. Else the largest 4:3 size, else the largest area.
-            var big = jpegSizes.firstOrNull { it.width == 8000 && it.height == 6000 }
-            if (big == null) {
-                val fourThree = jpegSizes.filter { kotlin.math.abs(it.width.toFloat() / it.height - 4f / 3f) < 0.02f }
-                for (sz in fourThree) { if (big == null || sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
-            }
-            if (big == null) {
-                big = jpegSizes.firstOrNull()
-                for (sz in jpegSizes) { if (big != null && sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
-            }
+            // Take the LARGEST JPEG size in the phone's list, any shape.
+            // (The old 4:3 preference could skip a bigger size hiding in
+            // another ratio. The list is the phone's hard limit - on the
+            // Redmi 9T it topped at 2448x3264 for outside apps.)
+            var big = jpegSizes.firstOrNull()
+            for (sz in jpegSizes) { if (big != null && sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
             if (big != null) {
                 imageReader = ImageReader.newInstance(big.width, big.height, ImageFormat.JPEG, 2)
                 imageReader?.setOnImageAvailableListener({ reader ->

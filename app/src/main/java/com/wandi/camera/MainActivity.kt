@@ -111,7 +111,7 @@ class MainActivity : Activity() {
             } else Toast.makeText(this, "Choose Brush mask first", Toast.LENGTH_SHORT).show()
         }
         maskRow.addView(paintBtn)
-        maskRow.addView(Button(this).apply { text = "Clear Mask"; setOnClickListener { brushBitmap?.eraseColor(Color.BLACK); applyPreview() } })
+        maskRow.addView(Button(this).apply { text = "Clear Mask"; setOnClickListener { brushBitmap?.eraseColor(Color.TRANSPARENT); applyPreview() } })
         root.addView(maskRow)
         for (i in 0 until maskRow.childCount) {
             maskRow.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -330,7 +330,7 @@ class MainActivity : Activity() {
         val o = original ?: return
         val scale = 800f / maxOf(o.width, o.height)
         val w = maxOf(1, (o.width * scale).toInt()); val h = maxOf(1, (o.height * scale).toInt())
-        brushBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
+        brushBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.TRANSPARENT) }
     }
 
     private fun buildMask(w: Int, h: Int): Bitmap? = when (maskChoice) {

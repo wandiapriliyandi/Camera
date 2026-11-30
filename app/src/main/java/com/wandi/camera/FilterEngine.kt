@@ -47,8 +47,8 @@ object FilterEngine {
     // stays, grey = partial. Feathered gradients, Lightroom-style.
     fun linearMask(w: Int, h: Int, fromTop: Boolean): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val g = if (fromTop) LinearGradient(0f, 0f, 0f, h.toFloat(), Color.WHITE, Color.BLACK, Shader.TileMode.CLAMP)
-            else LinearGradient(0f, 0f, 0f, h.toFloat(), Color.BLACK, Color.WHITE, Shader.TileMode.CLAMP)
+        val g = if (fromTop) LinearGradient(0f, 0f, 0f, h.toFloat(), Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h.toFloat(), Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
         Canvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = g })
         return bmp
     }
@@ -56,8 +56,8 @@ object FilterEngine {
     fun radialMask(w: Int, h: Int, edges: Boolean): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val r = maxOf(w, h) * 0.72f
-        val g = if (!edges) RadialGradient(w / 2f, h / 2f, r, Color.WHITE, Color.BLACK, Shader.TileMode.CLAMP)
-            else RadialGradient(w / 2f, h / 2f, r, Color.BLACK, Color.WHITE, Shader.TileMode.CLAMP)
+        val g = if (!edges) RadialGradient(w / 2f, h / 2f, r, Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            else RadialGradient(w / 2f, h / 2f, r, Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP)
         Canvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = g })
         return bmp
     }

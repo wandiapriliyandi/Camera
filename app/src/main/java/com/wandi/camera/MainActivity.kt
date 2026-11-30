@@ -311,7 +311,7 @@ class MainActivity : Activity() {
                     exif.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ").trim()
                 if (cam.isNotEmpty()) row("Kamera", cam)
                 exif.getAttribute(ExifInterface.TAG_DATETIME)?.let { row("Waktu ambil", it) }
-                exif.getAttribute(ExifInterface.TAG_ISO_SPEED)?.let { row("ISO", it) }
+                exif.getAttribute("ISOSpeedRatings")?.let { row("ISO", it) }
                 exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { row("Bukaan (f)", it) }
                 exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)?.let { row("Shutter", it + " dtk") }
                 exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)?.let { row("Focal length", it) }

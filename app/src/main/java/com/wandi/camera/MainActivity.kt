@@ -69,6 +69,11 @@ class MainActivity : Activity() {
         btnRow.addView(Button(this).apply { text = "Save"; setOnClickListener { savePhoto(false) } })
         btnRow.addView(Button(this).apply { text = "Share"; setOnClickListener { savePhoto(true) } })
         root.addView(btnRow)
+        for (i in 0 until btnRow.childCount) {
+            btnRow.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            }
+        }
 
         root.addView(TextView(this).apply { text = "Preset"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
         presetSpinner = Spinner(this)
@@ -108,6 +113,11 @@ class MainActivity : Activity() {
         maskRow.addView(paintBtn)
         maskRow.addView(Button(this).apply { text = "Clear Mask"; setOnClickListener { brushBitmap?.eraseColor(Color.BLACK); applyPreview() } })
         root.addView(maskRow)
+        for (i in 0 until maskRow.childCount) {
+            maskRow.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            }
+        }
         imageView.setOnTouchListener { v, ev -> onPaintTouch(v, ev) }
 
         root.addView(TextView(this).apply { text = "Adjust"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
@@ -122,6 +132,11 @@ class MainActivity : Activity() {
         row2.addView(Button(this).apply { text = "Save as My Preset"; setOnClickListener { saveCustomPreset() } })
         row2.addView(Button(this).apply { text = "Delete My Preset"; setOnClickListener { deleteCustomPreset() } })
         root.addView(row2)
+        for (i in 0 until row2.childCount) {
+            row2.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                setMargins(dp(3), dp(2), dp(3), dp(2))
+            }
+        }
 
         watermarkSwitch = Switch(this).apply { text = "Watermark (date + time)"; isChecked = true }
         root.addView(watermarkSwitch)
@@ -136,14 +151,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("useSd", on).apply() }
         }
         root.addView(sdSwitch)
-        // ----- Bottom panel (Wandi's design): drag the handle to lower or
-        // raise it. Two tabs: Edit (all controls) and Informasi (photo info).
+        // ----- Bottom panel: two tabs, Edit (all controls) and
+        // Informasi (photo info). Stacked under the photo.
         val editScroll = ScrollView(this); editScroll.addView(root)
         infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(18)) }
         val infoScroll = ScrollView(this); infoScroll.addView(infoCol)
         infoScroll.visibility = View.GONE
-        val panelH = (resources.displayMetrics.heightPixels * 0.62).toInt()
-        val collapsedY = (panelH - dp(118)).toFloat()
+        // Stacked layout (Wandi's fix): photo on TOP, panel BELOW it.
+        // No full-screen photo, no drag - the drag was hard to use.
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
@@ -151,16 +166,9 @@ class MainActivity : Activity() {
                 cornerRadii = floatArrayOf(44f, 44f, 44f, 44f, 0f, 0f, 0f, 0f)
                 setColor(0xFF1C1C1E.toInt())
             }
-            layoutParams = FrameLayout.LayoutParams(-1, panelH, Gravity.BOTTOM)
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1.45f)
             elevation = 24f
         }
-        val handle = View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = 6f; setColor(0x66FFFFFF) }
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(5)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(8)
-            }
-        }
-        panel.addView(handle)
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(2), dp(14), dp(8)) }
         val editTabBtn = Button(this).apply { text = "Edit"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         val infoTabBtn = Button(this).apply { text = "Informasi"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
@@ -182,25 +190,14 @@ class MainActivity : Activity() {
         editTabBtn.setOnClickListener { showTab(false) }
         infoTabBtn.setOnClickListener { showTab(true) }
         showTab(false)
-        var dragStartY = 0f; var panelStartY = 0f
-        handle.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { dragStartY = ev.rawY; panelStartY = panel.translationY; true }
-                MotionEvent.ACTION_MOVE -> {
-                    panel.translationY = (panelStartY + (ev.rawY - dragStartY)).coerceIn(0f, collapsedY); true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val target = if (panel.translationY > collapsedY / 2) collapsedY else 0f
-                    panel.animate().translationY(target).setDuration(180).start(); true
-                }
-                else -> false
-            }
+        val screenRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF111111.toInt())
         }
-        val frame = FrameLayout(this).apply { setBackgroundColor(0xFF111111.toInt()) }
-        frame.addView(imageView, FrameLayout.LayoutParams(-1, -1))
-        frame.addView(panel)
-        styleModern(frame)
-        setContentView(frame)
+        imageView.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        screenRoot.addView(imageView)
+        screenRoot.addView(panel)
+        styleModern(screenRoot)
+        setContentView(screenRoot)
         updateInfo()
 
         val editUri = intent?.getStringExtra("edit_uri")
@@ -546,6 +543,11 @@ fun styleModern(v: View) {
         }
         v.setTextColor(Color.WHITE)
         v.isAllCaps = false
+        // Compact + tidy (Wandi: the buttons were too big and messy)
+        v.textSize = 13.5f
+        v.minHeight = 0; v.minimumHeight = 0
+        val d = v.resources.displayMetrics.density
+        v.setPadding((14 * d).toInt(), (9 * d).toInt(), (14 * d).toInt(), (9 * d).toInt())
     }
     if (v is Spinner) {
         v.background = GradientDrawable().apply {

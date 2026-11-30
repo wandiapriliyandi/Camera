@@ -14,6 +14,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.widget.*
@@ -39,6 +40,10 @@ class MainActivity : Activity() {
     private var original: Bitmap? = null
     private var adj = Adjust()
     private val sliders = mutableMapOf<String, SeekBar>()
+    private lateinit var maskSpinner: Spinner
+    private var maskChoice = "None"
+    private var brushBitmap: Bitmap? = null
+    private var painting = false
     private var presetNames: List<String> = listOf()
     private var applyingPreset = false
 
@@ -73,6 +78,32 @@ class MainActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         refreshPresetSpinner()
+
+        root.addView(TextView(this).apply { text = "Mask (where the preset works)"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
+        maskSpinner = Spinner(this)
+        maskSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("None", "Linear Top", "Linear Bottom", "Radial Center", "Radial Edges", "Brush"))
+        maskSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                maskChoice = listOf("None", "Linear Top", "Linear Bottom", "Radial Center", "Radial Edges", "Brush")[pos]
+                if (maskChoice == "Brush") ensureBrush()
+                applyPreview()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        root.addView(maskSpinner)
+        val maskRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val paintBtn = Button(this).apply { text = "Paint Mask" }
+        paintBtn.setOnClickListener {
+            if (maskChoice == "Brush") {
+                ensureBrush(); painting = !painting
+                paintBtn.text = if (painting) "Painting: ON" else "Paint Mask"
+            } else Toast.makeText(this, "Choose Brush mask first", Toast.LENGTH_SHORT).show()
+        }
+        maskRow.addView(paintBtn)
+        maskRow.addView(Button(this).apply { text = "Clear Mask"; setOnClickListener { brushBitmap?.eraseColor(Color.BLACK); applyPreview() } })
+        root.addView(maskRow)
+        imageView.setOnTouchListener { v, ev -> onPaintTouch(v, ev) }
 
         root.addView(TextView(this).apply { text = "Adjust"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
         addSlider(root, "Brightness") { adj.brightness = it }
@@ -162,7 +193,54 @@ class MainActivity : Activity() {
         sliders["Fade"]?.progress = adj.fade + 100
     }
 
-    private fun applyPreview() { imageView.colorFilter = ColorMatrixColorFilter(FilterEngine.buildMatrix(adj)) }
+    private fun ensureBrush() {
+        if (brushBitmap != null) return
+        val o = original ?: return
+        val scale = 800f / maxOf(o.width, o.height)
+        val w = maxOf(1, (o.width * scale).toInt()); val h = maxOf(1, (o.height * scale).toInt())
+        brushBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
+    }
+
+    private fun buildMask(w: Int, h: Int): Bitmap? = when (maskChoice) {
+        "Linear Top" -> FilterEngine.linearMask(w, h, true)
+        "Linear Bottom" -> FilterEngine.linearMask(w, h, false)
+        "Radial Center" -> FilterEngine.radialMask(w, h, false)
+        "Radial Edges" -> FilterEngine.radialMask(w, h, true)
+        "Brush" -> brushBitmap?.let { Bitmap.createScaledBitmap(it, w, h, true) }
+        else -> null
+    }
+
+    private fun onPaintTouch(v: View, ev: MotionEvent): Boolean {
+        if (!painting || maskChoice != "Brush") return false
+        val o = original ?: return false
+        ensureBrush(); val bb = brushBitmap ?: return false
+        if (ev.action == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
+        val vw = v.width.toFloat(); val vh = v.height.toFloat()
+        val scale = minOf(vw / o.width, vh / o.height)
+        val dw = o.width * scale; val dh = o.height * scale
+        val dx = (vw - dw) / 2; val dy = (vh - dh) / 2
+        val bx = (ev.x - dx) / dw * bb.width; val by = (ev.y - dy) / dh * bb.height
+        if (bx >= 0f && by >= 0f && bx <= bb.width && by <= bb.height) {
+            Canvas(bb).drawCircle(bx, by, bb.width * 0.055f,
+                Paint().apply { color = Color.WHITE; isAntiAlias = true; alpha = 200 })
+            applyPreview()
+        }
+        return true
+    }
+
+    private fun applyPreview() {
+        val src = original
+        if (maskChoice == "None" || src == null) {
+            if (src != null) imageView.setImageBitmap(src)
+            imageView.colorFilter = ColorMatrixColorFilter(FilterEngine.buildMatrix(adj))
+            return
+        }
+        val scale = 900f / maxOf(src.width, src.height)
+        val small = if (scale < 1f) Bitmap.createScaledBitmap(src,
+            maxOf(1, (src.width * scale).toInt()), maxOf(1, (src.height * scale).toInt()), true) else src
+        imageView.colorFilter = null
+        imageView.setImageBitmap(FilterEngine.render(small, adj, null, buildMask(small.width, small.height)))
+    }
 
     private fun pickPhoto() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }
@@ -195,6 +273,7 @@ class MainActivity : Activity() {
             val uri = data?.data ?: return
             contentResolver.openInputStream(uri)?.use { input ->
                 original = BitmapFactory.decodeStream(input)
+                brushBitmap = null; painting = false
                 imageView.setImageBitmap(original); applyPreview()
             }
         }
@@ -210,7 +289,7 @@ class MainActivity : Activity() {
     private fun savePhoto(share: Boolean) {
         val src = original
         if (src == null) { Toast.makeText(this, "Pick a photo first", Toast.LENGTH_SHORT).show(); return }
-        val bmp = FilterEngine.render(src, adj, watermarkString())
+        val bmp = FilterEngine.render(src, adj, watermarkString(), buildMask(src.width, src.height))
         try {
             val uri = SaveHelper.saveJpeg(this, bmp)
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()

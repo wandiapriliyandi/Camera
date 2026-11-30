@@ -43,11 +43,41 @@ object FilterEngine {
         return m
     }
 
-    fun render(src: Bitmap, a: Adjust, watermark: String?): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
+    // Mask makers: WHITE = the preset/adjustment applies, BLACK = original
+    // stays, grey = partial. Feathered gradients, Lightroom-style.
+    fun linearMask(w: Int, h: Int, fromTop: Boolean): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val g = if (fromTop) LinearGradient(0f, 0f, 0f, h.toFloat(), Color.WHITE, Color.BLACK, Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h.toFloat(), Color.BLACK, Color.WHITE, Shader.TileMode.CLAMP)
+        Canvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = g })
+        return bmp
+    }
+
+    fun radialMask(w: Int, h: Int, edges: Boolean): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val r = maxOf(w, h) * 0.72f
+        val g = if (!edges) RadialGradient(w / 2f, h / 2f, r, Color.WHITE, Color.BLACK, Shader.TileMode.CLAMP)
+            else RadialGradient(w / 2f, h / 2f, r, Color.BLACK, Color.WHITE, Shader.TileMode.CLAMP)
+        Canvas(bmp).drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = g })
+        return bmp
+    }
+
+    fun render(src: Bitmap, a: Adjust, watermark: String?, mask: Bitmap? = null): Bitmap {
+        val filtered = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(buildMatrix(a)) }
-        canvas.drawBitmap(src, 0f, 0f, paint)
+        Canvas(filtered).drawBitmap(src, 0f, 0f, paint)
+        var out = filtered
+        if (mask != null) {
+            val m = if (mask.width == src.width && mask.height == src.height) mask
+                else Bitmap.createScaledBitmap(mask, src.width, src.height, true)
+            val layer = filtered.copy(Bitmap.Config.ARGB_8888, true)
+            Canvas(layer).drawBitmap(m, 0f, 0f, Paint().apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            })
+            val base = src.copy(Bitmap.Config.ARGB_8888, true)
+            Canvas(base).drawBitmap(layer, 0f, 0f, null)
+            out = base
+        }
         val out2 = try { enhanceDetail(out) } catch (e: OutOfMemoryError) { out }
         if (out2 !== out) return finishRender(out2, watermark)
         if (watermark != null) {

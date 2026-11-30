@@ -14,6 +14,7 @@ import android.os.HandlerThread
 import android.view.Gravity
 import android.graphics.drawable.GradientDrawable
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.media.ImageReader
 import android.provider.MediaStore
 import android.widget.ImageView
@@ -46,6 +47,10 @@ class CameraActivity : Activity() {
     private var imageReader: ImageReader? = null
     private var previewSurface: Surface? = null
     @Volatile private var capturing = false
+    private var zoomFactor = 1f
+    private var activeArray: Rect? = null
+    private var previewBuilder: CaptureRequest.Builder? = null
+    private lateinit var zoomLabel: android.widget.TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,7 +136,44 @@ class CameraActivity : Activity() {
             setPadding(20, 6, 12, 6)
         }
         bottom.addView(watermarkSwitch)
-        root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        // Zoom row (v1.6.0, Wandi's order): slider 1x-8x above the bottom
+        // bar. Digital zoom via the sensor crop region - preview, focus and
+        // the photo all zoom together, then the 3x save-upscale keeps the
+        // zoomed photo smooth.
+        val zoomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(28, 4, 28, 0)
+        }
+        zoomLabel = android.widget.TextView(this).apply {
+            text = "1.0x"; setTextColor(Color.WHITE); textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(18, 8, 18, 8)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE; cornerRadius = 40f
+                setColor(0xB3202020.toInt()); setStroke(2, 0x88FFFFFF.toInt())
+            }
+        }
+        zoomRow.addView(zoomLabel)
+        val zoomSeek = android.widget.SeekBar(this).apply {
+            max = 700
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 16 }
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    zoomFactor = 1f + progress / 100f
+                    if (::zoomLabel.isInitialized) zoomLabel.text = String.format("%.1fx", zoomFactor)
+                    refreshZoom()
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        zoomRow.addView(zoomSeek)
+        val bottomWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottomWrap.addView(zoomRow)
+        bottomWrap.addView(bottom)
+        root.addView(bottomWrap, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         // Capture sign (Wandi's choice): a green dot at the TOP of the screen
         // that lights up when the shutter is pressed, then disappears.
         // No freeze, no flash.
@@ -170,6 +212,23 @@ class CameraActivity : Activity() {
         }
     }
 
+    // Digital zoom: crop the center of the sensor's active area. The same
+    // crop is set on the preview and the capture request, so what Wandi
+    // sees (and what focus/metering sees) is what gets saved.
+    private fun applyZoom(builder: CaptureRequest.Builder) {
+        val aa = activeArray ?: return
+        if (zoomFactor <= 1.01f) { builder.set(CaptureRequest.SCALER_CROP_REGION, aa); return }
+        val cw = (aa.width() / zoomFactor).toInt(); val ch = (aa.height() / zoomFactor).toInt()
+        val left = aa.left + (aa.width() - cw) / 2; val top = aa.top + (aa.height() - ch) / 2
+        builder.set(CaptureRequest.SCALER_CROP_REGION, Rect(left, top, left + cw, top + ch))
+    }
+
+    private fun refreshZoom() {
+        val b = previewBuilder ?: return; val s = session ?: return
+        applyZoom(b)
+        try { s.setRepeatingRequest(b.build(), null, camHandler) } catch (e: Exception) {}
+    }
+
     private fun takePhoto() {
         // Freeze the preview for a moment as the "photo taken" sign,
         // like a real camera app.
@@ -191,6 +250,7 @@ class CameraActivity : Activity() {
             builder.set(CaptureRequest.JPEG_QUALITY, 100.toByte())
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
             builder.set(CaptureRequest.JPEG_ORIENTATION, sensorOrientation)
+            applyZoom(builder)
             s.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {}, camHandler)
         } catch (e: Exception) { capturing = false }
     }
@@ -259,6 +319,7 @@ class CameraActivity : Activity() {
             if (camId == null) camId = manager.cameraIdList.firstOrNull() ?: return
             val chars = manager.getCameraCharacteristics(camId)
             sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
             val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: arrayOf()
             var best = sizes.firstOrNull { kotlin.math.abs(it.width.toFloat() / it.height - 4f / 3f) < 0.02f && it.width <= 1920 }
@@ -303,6 +364,8 @@ class CameraActivity : Activity() {
                     val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
                     builder.addTarget(surface)
                     builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    applyZoom(builder)
+                    previewBuilder = builder
                     device.createCaptureSession(if (imageReader != null) listOf(surface, imageReader!!.surface) else listOf(surface), object : CameraCaptureSession.StateCallback() {
                         override fun onConfigured(s: CameraCaptureSession) {
                             session = s

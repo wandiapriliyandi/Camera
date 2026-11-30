@@ -527,7 +527,7 @@ object SaveHelper {
             val treeDoc = DocumentsContract.buildDocumentUriUsingTree(sdTree, DocumentsContract.getTreeDocumentId(sdTree))
             val doc = DocumentsContract.createDocument(activity.contentResolver, treeDoc, "image/jpeg", name)
                 ?: throw Exception("Cannot create file on SD card")
-            activity.contentResolver.openOutputStream(doc)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            activity.contentResolver.openOutputStream(doc)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 100, it) }
             return doc
         }
         if (Build.VERSION.SDK_INT >= 29) {
@@ -537,12 +537,12 @@ object SaveHelper {
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Camera")
             }
             val uri = activity.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-            activity.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            activity.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 100, it) }
             return uri
         }
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Camera")
         dir.mkdirs(); val f = File(dir, name)
-        FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 100, it) }
         return Uri.fromFile(f)
     }
 }

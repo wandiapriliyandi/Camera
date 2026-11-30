@@ -131,14 +131,9 @@ object FilterEngine {
             val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
             Bitmap.createScaledBitmap(mid, tw, th, true)
         }
-        if (f >= 1.4) {
-            try {
-                val half = Bitmap.createScaledBitmap(scaled, maxOf(1, tw / 2), maxOf(1, th / 2), true)
-                val paint = Paint().apply { alpha = 70; isFilterBitmap = true }
-                Canvas(scaled).drawBitmap(half, null, Rect(0, 0, tw, th), paint)
-                half.recycle()
-            } catch (e: Exception) { }
-        }
+        // No extra smoothing blend: Wandi found it made photos feel MORE
+        // blurry (v1.5.7 test). Filtered scaling alone keeps zoom smooth
+        // without softening edges; final JPEG is saved at quality 100.
         return scaled
     }
 }

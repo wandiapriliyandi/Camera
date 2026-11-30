@@ -307,7 +307,9 @@ class FilterRenderer(private val ctx: Context, private val onTextureReady: (Int,
         val total = (sensorOrientation - displayRotationDeg + 360) % 360
         val rot = FloatArray(16); Matrix.setIdentityM(rot, 0)
         Matrix.translateM(rot, 0, 0.5f, 0.5f, 0f)
-        Matrix.rotateM(rot, 0, total.toFloat(), 0f, 0f, 1f)
+        // No extra rotation: the SurfaceTexture transform matrix from Camera2
+        // already carries the sensor rotation. Rotating again turned the
+        // preview 90 degrees (bug reported in v1.1.0/v1.1.1).
         // crop: after rotation, texture dims swap if 90/270
         val tw = if (total == 90 || total == 270) texHeight.toFloat() else texWidth.toFloat()
         val th = if (total == 90 || total == 270) texWidth.toFloat() else texHeight.toFloat()

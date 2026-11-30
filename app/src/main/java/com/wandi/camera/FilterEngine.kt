@@ -108,22 +108,37 @@ object FilterEngine {
     // upscaled SMOOTHLY in two steps to 8000 px on the long side, so when
     // the viewer zooms in, the image does not break into blocks.
     fun enhanceDetail(srcBmp: Bitmap): Bitmap {
-        // Resolution raised 2x per side from the native capture (Wandi's
-        // order), with two safety caps: long side max 12000 px and total
-        // max ~80 MP. A full 2x of a 48 MP capture would be 192 MP
-        // (~768 MB in memory) and crashes the phone, so big captures scale
-        // up to the caps instead. Small captures double fully.
+        // Wandi's core rule: the photo must stay SMOOTH (halus) when it is
+        // zoomed digitally up to 8x - never blocky. So the saved photo is
+        // upscaled 3x per side (2448x3264 -> 7344x9792 on his phone): at 8x
+        // zoom the viewed piece is still ~900x1200 px, about screen size.
+        // Safety caps stay: long side max 12000 px, total max ~80 MP
+        // (bigger bitmaps crash the phone's memory).
+        // A light smoothing blend at the end removes block edges - smooth,
+        // not sharp: upscaling cannot invent real detail.
         val longSide = maxOf(srcBmp.width, srcBmp.height)
-        var target = minOf(2.0 * longSide, 12000.0)
+        var target = minOf(3.0 * longSide, 12000.0)
         val pxAtTarget = (srcBmp.width * (target / longSide)) * (srcBmp.height * (target / longSide))
         if (pxAtTarget > 80000000.0) target *= kotlin.math.sqrt(80000000.0 / pxAtTarget)
         if (target <= longSide * 1.03) return srcBmp
         val f = target / longSide
         val tw = (srcBmp.width * f).toInt(); val th = (srcBmp.height * f).toInt()
         // One-step scaling for big outputs keeps peak memory lower.
-        if (tw.toLong() * th > 40000000L) return Bitmap.createScaledBitmap(srcBmp, tw, th, true)
-        val sf = kotlin.math.sqrt(f)
-        val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
-        return Bitmap.createScaledBitmap(mid, tw, th, true)
+        val scaled = if (tw.toLong() * th > 40000000L) {
+            Bitmap.createScaledBitmap(srcBmp, tw, th, true)
+        } else {
+            val sf = kotlin.math.sqrt(f)
+            val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
+            Bitmap.createScaledBitmap(mid, tw, th, true)
+        }
+        if (f >= 1.4) {
+            try {
+                val half = Bitmap.createScaledBitmap(scaled, maxOf(1, tw / 2), maxOf(1, th / 2), true)
+                val paint = Paint().apply { alpha = 70; isFilterBitmap = true }
+                Canvas(scaled).drawBitmap(half, null, Rect(0, 0, tw, th), paint)
+                half.recycle()
+            } catch (e: Exception) { }
+        }
+        return scaled
     }
 }

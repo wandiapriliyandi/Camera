@@ -15,6 +15,8 @@ import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
 import android.view.MotionEvent
+import android.view.Gravity
+import android.media.ExifInterface
 import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.widget.*
@@ -44,6 +46,8 @@ class MainActivity : Activity() {
     private var maskChoice = "None"
     private var brushBitmap: Bitmap? = null
     private var painting = false
+    private lateinit var infoCol: LinearLayout
+    private var currentPhotoUri: Uri? = null
     private var presetNames: List<String> = listOf()
     private var applyingPreset = false
 
@@ -53,17 +57,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)) }
-        val scroll = ScrollView(this); scroll.addView(root)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(14)) }
         imageView = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(340)); scaleType = ImageView.ScaleType.CENTER_INSIDE
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE; cornerRadius = 40f; setColor(Color.DKGRAY)
-            }
-            clipToOutline = true
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setBackgroundColor(0xFF111111.toInt())
             setImageResource(android.R.drawable.ic_menu_gallery)
         }
-        root.addView(imageView)
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnRow.addView(Button(this).apply { text = "Camera"; setOnClickListener { openCamera() } })
         btnRow.addView(Button(this).apply { text = "Pick Photo"; setOnClickListener { pickPhoto() } })
@@ -137,8 +136,72 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("useSd", on).apply() }
         }
         root.addView(sdSwitch)
-        styleModern(scroll)
-        setContentView(scroll)
+        // ----- Bottom panel (Wandi's design): drag the handle to lower or
+        // raise it. Two tabs: Edit (all controls) and Informasi (photo info).
+        val editScroll = ScrollView(this); editScroll.addView(root)
+        infoCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(18)) }
+        val infoScroll = ScrollView(this); infoScroll.addView(infoCol)
+        infoScroll.visibility = View.GONE
+        val panelH = (resources.displayMetrics.heightPixels * 0.62).toInt()
+        val collapsedY = (panelH - dp(118)).toFloat()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadii = floatArrayOf(44f, 44f, 44f, 44f, 0f, 0f, 0f, 0f)
+                setColor(0xFF1C1C1E.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(-1, panelH, Gravity.BOTTOM)
+            elevation = 24f
+        }
+        val handle = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = 6f; setColor(0x66FFFFFF) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(5)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(8)
+            }
+        }
+        panel.addView(handle)
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(2), dp(14), dp(8)) }
+        val editTabBtn = Button(this).apply { text = "Edit"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        val infoTabBtn = Button(this).apply { text = "Informasi"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        tabRow.addView(editTabBtn); tabRow.addView(infoTabBtn)
+        panel.addView(tabRow)
+        val contentFrame = FrameLayout(this)
+        contentFrame.addView(editScroll, FrameLayout.LayoutParams(-1, -1))
+        contentFrame.addView(infoScroll, FrameLayout.LayoutParams(-1, -1))
+        panel.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun showTab(info: Boolean) {
+            editScroll.visibility = if (info) View.GONE else View.VISIBLE
+            infoScroll.visibility = if (info) View.VISIBLE else View.GONE
+            editTabBtn.setTextColor(if (info) 0xFF9A9AA0.toInt() else Color.WHITE)
+            infoTabBtn.setTextColor(if (info) Color.WHITE else 0xFF9A9AA0.toInt())
+            editTabBtn.setTypeface(null, if (info) Typeface.NORMAL else Typeface.BOLD)
+            infoTabBtn.setTypeface(null, if (info) Typeface.BOLD else Typeface.NORMAL)
+            if (info) updateInfo()
+        }
+        editTabBtn.setOnClickListener { showTab(false) }
+        infoTabBtn.setOnClickListener { showTab(true) }
+        showTab(false)
+        var dragStartY = 0f; var panelStartY = 0f
+        handle.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> { dragStartY = ev.rawY; panelStartY = panel.translationY; true }
+                MotionEvent.ACTION_MOVE -> {
+                    panel.translationY = (panelStartY + (ev.rawY - dragStartY)).coerceIn(0f, collapsedY); true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val target = if (panel.translationY > collapsedY / 2) collapsedY else 0f
+                    panel.animate().translationY(target).setDuration(180).start(); true
+                }
+                else -> false
+            }
+        }
+        val frame = FrameLayout(this).apply { setBackgroundColor(0xFF111111.toInt()) }
+        frame.addView(imageView, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(panel)
+        styleModern(frame)
+        setContentView(frame)
+        updateInfo()
 
         val editUri = intent?.getStringExtra("edit_uri")
         if (editUri != null) {
@@ -146,8 +209,9 @@ class MainActivity : Activity() {
             autoOpened = true
             try {
                 original = decodeSampled(Uri.parse(editUri))
+                currentPhotoUri = Uri.parse(editUri)
                 brushBitmap = null; painting = false
-                imageView.setImageBitmap(original); applyPreview()
+                imageView.setImageBitmap(original); applyPreview(); updateInfo()
             } catch (e: Exception) {
                 Toast.makeText(this, "Cannot open photo", Toast.LENGTH_SHORT).show()
             }
@@ -208,6 +272,51 @@ class MainActivity : Activity() {
         sliders["Warmth"]?.progress = adj.warmth + 100
         sliders["Tint"]?.progress = adj.tint + 100
         sliders["Fade"]?.progress = adj.fade + 100
+    }
+
+    private fun updateInfo() {
+        if (!::infoCol.isInitialized) return
+        infoCol.removeAllViews()
+        fun row(label: String, value: String) {
+            infoCol.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(0xFF9A9AA0.toInt()) })
+            infoCol.addView(TextView(this).apply {
+                text = value; textSize = 16f; setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(12))
+            })
+        }
+        val bmp = original
+        if (bmp == null) { row("Foto", "Belum ada foto dipilih"); return }
+        row("Dimensi", bmp.width.toString() + " x " + bmp.height + " px (" +
+            String.format("%.1f", bmp.width * bmp.height / 1000000.0) + " MP)")
+        val uri = currentPhotoUri ?: return
+        try {
+            val proj = if (Build.VERSION.SDK_INT >= 29)
+                arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
+                    MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.RELATIVE_PATH)
+            else arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.DATE_ADDED)
+            contentResolver.query(uri, proj, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    row("Nama file", c.getString(0) ?: "-")
+                    val sz = c.getLong(1)
+                    row("Ukuran file", if (sz > 1048576) String.format("%.2f MB", sz / 1048576.0) else (sz / 1024).toString() + " KB")
+                    row("Tanggal", SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date(c.getLong(2) * 1000)))
+                    if (c.columnCount > 3) row("Folder", c.getString(3) ?: "-")
+                }
+            }
+        } catch (e: Exception) { }
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                val cam = listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE),
+                    exif.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ").trim()
+                if (cam.isNotEmpty()) row("Kamera", cam)
+                exif.getAttribute(ExifInterface.TAG_DATETIME)?.let { row("Waktu ambil", it) }
+                exif.getAttribute(ExifInterface.TAG_ISO_SPEED)?.let { row("ISO", it) }
+                exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { row("Bukaan (f)", it) }
+                exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)?.let { row("Shutter", it + " dtk") }
+                exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)?.let { row("Focal length", it) }
+            }
+        } catch (e: Exception) { }
     }
 
     private fun decodeSampled(uri: Uri): Bitmap? {
@@ -298,8 +407,9 @@ class MainActivity : Activity() {
         if (requestCode == 42 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             original = decodeSampled(uri)
+            currentPhotoUri = uri
             brushBitmap = null; painting = false
-            imageView.setImageBitmap(original); applyPreview()
+            imageView.setImageBitmap(original); applyPreview(); updateInfo()
         }
     }
 

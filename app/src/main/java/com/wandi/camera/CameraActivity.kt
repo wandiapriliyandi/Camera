@@ -148,7 +148,7 @@ class CameraActivity : Activity() {
         // Freeze the preview for a moment as the "photo taken" sign,
         // like a real camera app.
         renderer.frozen = true
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ renderer.frozen = false }, 550)
+        // The freeze ends when the save finishes (success or fail), not on a timer.
         val s = session ?: return
         val device = cameraDevice ?: return
         if (capturing) return
@@ -162,12 +162,12 @@ class CameraActivity : Activity() {
             builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
             builder.set(CaptureRequest.JPEG_ORIENTATION, sensorOrientation)
             s.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {}, camHandler)
-        } catch (e: Exception) { capturing = false }
+        } catch (e: Exception) { capturing = false; renderer.frozen = false }
     }
 
     private fun onJpeg(bytes: ByteArray) {
         capturing = false
-        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { renderer.frozen = false; return }
         val wm = if (watermarkSwitch.isChecked)
             SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date()) else null
         val out = FilterEngine.render(src, adj, wm)
@@ -178,6 +178,7 @@ class CameraActivity : Activity() {
             } catch (e: Exception) {
                 Toast.makeText(this, "Save failed: " + e.message, Toast.LENGTH_LONG).show()
             }
+            renderer.frozen = false
         }
     }
 

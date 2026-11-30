@@ -48,6 +48,8 @@ object FilterEngine {
         val canvas = Canvas(out)
         val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(buildMatrix(a)) }
         canvas.drawBitmap(src, 0f, 0f, paint)
+        val out2 = try { enhanceDetail(out) } catch (e: OutOfMemoryError) { out }
+        if (out2 !== out) return finishRender(out2, watermark)
         if (watermark != null) {
             val tp = Paint().apply {
                 color = Color.WHITE; textSize = src.width / 22f; isAntiAlias = true

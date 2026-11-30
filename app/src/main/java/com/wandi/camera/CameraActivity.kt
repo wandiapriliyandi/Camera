@@ -29,6 +29,7 @@ import javax.microedition.khronos.opengles.GL10
 class CameraActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: FilterRenderer
+    private lateinit var greenDot: View
     private lateinit var watermarkSwitch: Switch
     private var adj = Adjust()
     private var camThread: HandlerThread? = null
@@ -124,6 +125,20 @@ class CameraActivity : Activity() {
         }
         bottom.addView(watermarkSwitch)
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        // Capture sign (Wandi's choice): a green dot at the TOP of the screen
+        // that lights up when the shutter is pressed, then disappears.
+        // No freeze, no flash.
+        greenDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(0xFF2ECC71.toInt())
+            }
+            alpha = 0f
+            val sz = (16 * resources.displayMetrics.density).toInt()
+            layoutParams = FrameLayout.LayoutParams(sz, sz, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = (14 * resources.displayMetrics.density).toInt()
+            }
+        }
+        root.addView(greenDot)
         setContentView(root)
     }
 
@@ -153,6 +168,10 @@ class CameraActivity : Activity() {
         // like a real camera app.
         // No freeze feature anymore (removed in v1.2.3 at Wandi's order -
         // the screen kept freezing after each photo).
+        greenDot.animate().cancel()
+        greenDot.animate().alpha(1f).setDuration(60).withEndAction {
+            greenDot.animate().alpha(0f).setDuration(500).setStartDelay(250).start()
+        }.start()
         val s = session ?: return
         val device = cameraDevice ?: return
         if (capturing) return
@@ -287,8 +306,8 @@ class CameraActivity : Activity() {
                         override fun onConfigureFailed(s: CameraCaptureSession) {}
                     }, camHandler)
                 }
-                override fun onDisconnected(device: CameraDevice) { device.close() }
-                override fun onError(device: CameraDevice, error: Int) { device.close() }
+                override fun onDisconnected(device: CameraDevice) { device.close(); if (cameraDevice == device) cameraDevice = null }
+                override fun onError(device: CameraDevice, error: Int) { device.close(); if (cameraDevice == device) cameraDevice = null }
             }, camHandler)
         } catch (e: Exception) {
             Toast.makeText(this, "Camera error: " + e.message, Toast.LENGTH_LONG).show()
@@ -297,7 +316,9 @@ class CameraActivity : Activity() {
 
     override fun onResume() {
         super.onResume(); glView.onResume()
-        if (renderer.surfaceTexture != null) openCamera()
+        // Camera reopens via onSurfaceCreated with the NEW SurfaceTexture.
+        // (Reopening here used the stale pre-pause texture -> black screen
+        // after switching apps.)
     }
 
     override fun onPause() {

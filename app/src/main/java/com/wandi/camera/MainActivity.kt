@@ -282,25 +282,37 @@ class MainActivity : Activity() {
         }
         val bmp = original
         if (bmp == null) { row("Foto", "Belum ada foto dipilih"); return }
-        row("Dimensi", bmp.width.toString() + " x " + bmp.height + " px (" +
-            String.format("%.1f", bmp.width * bmp.height / 1000000.0) + " MP)")
-        val uri = currentPhotoUri ?: return
-        try {
-            val proj = if (Build.VERSION.SDK_INT >= 29)
-                arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
-                    MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.RELATIVE_PATH)
-            else arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
-                MediaStore.Images.Media.DATE_ADDED)
-            contentResolver.query(uri, proj, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    row("Nama file", c.getString(0) ?: "-")
-                    val sz = c.getLong(1)
-                    row("Ukuran file", if (sz > 1048576) String.format("%.2f MB", sz / 1048576.0) else (sz / 1024).toString() + " KB")
-                    row("Tanggal", SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date(c.getLong(2) * 1000)))
-                    if (c.columnCount > 3) row("Folder", c.getString(3) ?: "-")
+        val uri = currentPhotoUri
+        var fileDimsShown = false
+        if (uri != null) {
+            try {
+                // Show the FILE's real dimensions - the editor works on a
+                // sampled copy (max 4096) which is smaller than the file.
+                val proj = mutableListOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE,
+                    MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT)
+                if (Build.VERSION.SDK_INT >= 29) proj.add(MediaStore.Images.Media.RELATIVE_PATH)
+                contentResolver.query(uri, proj.toTypedArray(), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        row("Nama file", c.getString(0) ?: "-")
+                        val fw = c.getInt(3); val fh = c.getInt(4)
+                        if (fw > 0 && fh > 0) {
+                            row("Dimensi", fw.toString() + " x " + fh + " px (" +
+                                String.format("%.1f", fw * fh / 1000000.0) + " MP)")
+                            fileDimsShown = true
+                        }
+                        val sz = c.getLong(1)
+                        row("Ukuran file", if (sz > 1048576) String.format("%.2f MB", sz / 1048576.0) else (sz / 1024).toString() + " KB")
+                        row("Tanggal", SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date(c.getLong(2) * 1000)))
+                        if (c.columnCount > 5) row("Folder", c.getString(5) ?: "-")
+                    }
                 }
-            }
-        } catch (e: Exception) { }
+            } catch (e: Exception) { }
+        }
+        if (!fileDimsShown) {
+            row("Dimensi", bmp.width.toString() + " x " + bmp.height + " px (" +
+                String.format("%.1f", bmp.width * bmp.height / 1000000.0) + " MP)")
+        }
+        if (uri == null) return
         try {
             contentResolver.openInputStream(uri)?.use { input ->
                 val exif = ExifInterface(input)

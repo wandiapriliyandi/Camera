@@ -76,7 +76,8 @@ class CameraActivity : Activity() {
         }
         val names = FilterEngine.presets.map { it.first } +
             getSharedPreferences("mypresets", MODE_PRIVATE).all.keys.sorted().map { "My: $it" }
-        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        spinner.adapter = ModernSpinnerAdapter(this, names)
+        modernSpinner(spinner)
         spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 val name = names.getOrNull(pos) ?: return

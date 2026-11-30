@@ -57,7 +57,11 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this); scroll.addView(root)
         imageView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(340)); scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setBackgroundColor(Color.DKGRAY); setImageResource(android.R.drawable.ic_menu_gallery)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE; cornerRadius = 40f; setColor(Color.DKGRAY)
+            }
+            clipToOutline = true
+            setImageResource(android.R.drawable.ic_menu_gallery)
         }
         root.addView(imageView)
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -69,7 +73,8 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Preset"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
         presetSpinner = Spinner(this)
-        root.addView(presetSpinner)
+        modernSpinner(presetSpinner)
+        root.addView(spinnerWithArrow(presetSpinner))
         presetSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 if (applyingPreset) return
@@ -81,8 +86,9 @@ class MainActivity : Activity() {
 
         root.addView(TextView(this).apply { text = "Mask (where the preset works)"; textSize = 16f; setTypeface(null, Typeface.BOLD) })
         maskSpinner = Spinner(this)
-        maskSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+        maskSpinner.adapter = ModernSpinnerAdapter(this,
             listOf("None", "Linear Top", "Linear Bottom", "Radial Center", "Radial Edges", "Brush"))
+        modernSpinner(maskSpinner)
         maskSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 maskChoice = listOf("None", "Linear Top", "Linear Bottom", "Radial Center", "Radial Edges", "Brush")[pos]
@@ -91,7 +97,7 @@ class MainActivity : Activity() {
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        root.addView(maskSpinner)
+        root.addView(spinnerWithArrow(maskSpinner))
         val maskRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val paintBtn = Button(this).apply { text = "Paint Mask" }
         paintBtn.setOnClickListener {
@@ -156,7 +162,7 @@ class MainActivity : Activity() {
     private fun refreshPresetSpinner() {
         applyingPreset = true
         presetNames = allPresetNames()
-        presetSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, presetNames)
+        presetSpinner.adapter = ModernSpinnerAdapter(this, presetNames)
         applyingPreset = false
     }
 
@@ -325,6 +331,48 @@ class MainActivity : Activity() {
                 getSharedPreferences("mypresets", MODE_PRIVATE).edit().remove(real).apply(); refreshPresetSpinner()
             }.setNegativeButton("Cancel", null).show()
     }
+}
+
+
+// Modern dropdown: dark rounded popup list, white text, roomy rows,
+// plus a visible arrow on the closed spinner.
+class ModernSpinnerAdapter(ctx: android.content.Context, items: List<String>) :
+    ArrayAdapter<String>(ctx, 0, items) {
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val tv = (convertView as? TextView) ?: TextView(context)
+        tv.text = getItem(position); tv.setTextColor(Color.WHITE); tv.textSize = 16f
+        tv.setPadding(40, 26, 70, 26)
+        return tv
+    }
+    override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val tv = (convertView as? TextView) ?: TextView(context)
+        tv.text = getItem(position); tv.setTextColor(Color.WHITE); tv.textSize = 16f
+        tv.setPadding(40, 32, 40, 32)
+        tv.background = GradientDrawable().apply { setColor(0xFF2B2B2E.toInt()) }
+        return tv
+    }
+}
+
+fun modernSpinner(sp: Spinner) {
+    sp.setPopupBackgroundDrawable(GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE; cornerRadius = 36f
+        setColor(0xFF242426.toInt()); setStroke(2, 0x33FFFFFF)
+    })
+}
+
+fun spinnerWithArrow(sp: Spinner): android.widget.FrameLayout {
+    val wrap = android.widget.FrameLayout(sp.context)
+    wrap.addView(sp, android.widget.FrameLayout.LayoutParams(-1, -2))
+    val arrow = TextView(sp.context).apply {
+        text = "\u25BE"; setTextColor(Color.WHITE); textSize = 18f
+        isClickable = false; isFocusable = false
+        layoutParams = android.widget.FrameLayout.LayoutParams(-2, -2,
+            android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL).apply {
+            rightMargin = (30 * sp.context.resources.displayMetrics.density).toInt()
+        }
+    }
+    wrap.addView(arrow)
+    return wrap
 }
 
 object SaveHelper {

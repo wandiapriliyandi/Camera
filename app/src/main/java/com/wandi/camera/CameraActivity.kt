@@ -214,10 +214,21 @@ class CameraActivity : Activity() {
         if (cameraDevice != null) return
         val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         try {
+            // The phone has several back cameras (48MP main + ultrawide +
+            // macro + depth). Pick the back camera with the LARGEST JPEG
+            // size - that is the 48 MP main camera. Picking the first back
+            // camera gave a small size (Wandi: saved size stayed under
+            // 6000x8000).
             var camId: String? = null
+            var bestArea = -1L
             for (id in manager.cameraIdList) {
-                val chars = manager.getCameraCharacteristics(id)
-                if (chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) { camId = id; break }
+                val ch = manager.getCameraCharacteristics(id)
+                if (ch.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) continue
+                val m = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                val js = m?.getOutputSizes(ImageFormat.JPEG) ?: arrayOf()
+                var area = 0L
+                for (sz in js) { val a = sz.width.toLong() * sz.height; if (a > area) area = a }
+                if (area > bestArea) { bestArea = area; camId = id }
             }
             if (camId == null) camId = manager.cameraIdList.firstOrNull() ?: return
             val chars = manager.getCameraCharacteristics(camId)

@@ -44,7 +44,7 @@ class CameraActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         renderer = FilterRenderer(this) { tex, w, h -> startCamera(tex, w, h) }
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
@@ -52,7 +52,11 @@ class CameraActivity : Activity() {
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
         }
         renderer.glView = glView
-        root.addView(glView)
+        // Viewfinder is a 3:4 portrait frame (like a classic camera), NOT
+        // full-screen 9:16 - Wandi's rule. Black bars hold the controls.
+        val screenW = resources.displayMetrics.widthPixels
+        val glParams = FrameLayout.LayoutParams(screenW, screenW * 4 / 3, Gravity.CENTER)
+        root.addView(glView, glParams)
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -219,8 +223,12 @@ class CameraActivity : Activity() {
             sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
             val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val sizes = map?.getOutputSizes(SurfaceTexture::class.java) ?: arrayOf()
-            var best = sizes.firstOrNull()
-            for (s in sizes) { if (s.width <= 1920 && s.height <= 1920 && best != null && s.width * s.height > best.width * best.height) best = s }
+            var best = sizes.firstOrNull { kotlin.math.abs(it.width.toFloat() / it.height - 4f / 3f) < 0.02f && it.width <= 1920 }
+            for (s in sizes) { if (kotlin.math.abs(s.width.toFloat() / s.height - 4f / 3f) < 0.02f && s.width <= 1920 && best != null && s.width * s.height > best.width * best.height) best = s }
+            if (best == null) {
+                best = sizes.firstOrNull()
+                for (s in sizes) { if (s.width <= 1920 && s.height <= 1920 && best != null && s.width * s.height > best.width * best.height) best = s }
+            }
             if (best != null) { previewW = best.width; previewH = best.height }
             renderer.texWidth = previewW; renderer.texHeight = previewH
             renderer.sensorOrientation = sensorOrientation

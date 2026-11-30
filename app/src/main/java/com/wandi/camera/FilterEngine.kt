@@ -78,9 +78,13 @@ object FilterEngine {
     // upscaled SMOOTHLY in two steps to 8000 px on the long side, so when
     // the viewer zooms in, the image does not break into blocks.
     fun enhanceDetail(srcBmp: Bitmap): Bitmap {
+        // Resolution raised 2x per side from the native capture (smooth,
+        // two-step), capped at 8000 px on the long side - a real 48 MP
+        // capture (8000x6000) already sits at the cap and stays untouched.
         val longSide = maxOf(srcBmp.width, srcBmp.height)
-        if (longSide >= 8000) return srcBmp
-        val f = 8000.0 / longSide
+        val target = minOf(2.0 * longSide, 8000.0)
+        if (target <= longSide * 1.03) return srcBmp
+        val f = target / longSide
         val sf = kotlin.math.sqrt(f)
         val mid = Bitmap.createScaledBitmap(srcBmp, (srcBmp.width * sf).toInt(), (srcBmp.height * sf).toInt(), true)
         return Bitmap.createScaledBitmap(mid, (srcBmp.width * f).toInt(), (srcBmp.height * f).toInt(), true)

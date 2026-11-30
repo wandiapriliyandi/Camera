@@ -167,7 +167,23 @@ class CameraActivity : Activity() {
 
     private fun onJpeg(bytes: ByteArray) {
         capturing = false
-        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { renderer.frozen = false; return }
+        var src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { renderer.frozen = false; return }
+        // Portrait output: if the JPEG pixels are landscape but EXIF says the
+        // shot was rotated (90/270), rotate the bitmap so the file is portrait.
+        try {
+            val exif = android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+            val orient = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+            val deg = when (orient) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (deg != 0f) {
+                val m = android.graphics.Matrix().apply { postRotate(deg) }
+                src = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+            }
+        } catch (e: Exception) { }
         val wm = if (watermarkSwitch.isChecked)
             SimpleDateFormat("dd MMM yyyy  HH:mm", Locale.getDefault()).format(Date()) else null
         val out = FilterEngine.render(src, adj, wm)
@@ -212,8 +228,17 @@ class CameraActivity : Activity() {
             camThread = HandlerThread("cam").apply { start() }
             camHandler = Handler(camThread!!.looper)
             val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG) ?: arrayOf()
-            var big = jpegSizes.firstOrNull()
-            for (sz in jpegSizes) { if (big != null && sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
+            // Prefer the real 48 MP size (8000x6000) - Wandi's Redmi 9T main
+            // camera is 48 MP. Else the largest 4:3 size, else the largest area.
+            var big = jpegSizes.firstOrNull { it.width == 8000 && it.height == 6000 }
+            if (big == null) {
+                val fourThree = jpegSizes.filter { kotlin.math.abs(it.width.toFloat() / it.height - 4f / 3f) < 0.02f }
+                for (sz in fourThree) { if (big == null || sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
+            }
+            if (big == null) {
+                big = jpegSizes.firstOrNull()
+                for (sz in jpegSizes) { if (big != null && sz.width.toLong() * sz.height > big.width.toLong() * big.height) big = sz }
+            }
             if (big != null) {
                 imageReader = ImageReader.newInstance(big.width, big.height, ImageFormat.JPEG, 2)
                 imageReader?.setOnImageAvailableListener({ reader ->

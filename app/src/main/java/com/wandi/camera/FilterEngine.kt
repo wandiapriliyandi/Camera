@@ -70,7 +70,7 @@ object FilterEngine {
         if (mask != null) {
             val m = if (mask.width == src.width && mask.height == src.height) mask
                 else Bitmap.createScaledBitmap(mask, src.width, src.height, true)
-            val layer = filtered.copy(Bitmap.Config.ARGB_8888, true)
+            val layer = filtered
             Canvas(layer).drawBitmap(m, 0f, 0f, Paint().apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             })

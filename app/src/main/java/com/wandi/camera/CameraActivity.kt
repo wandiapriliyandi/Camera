@@ -335,11 +335,13 @@ class CameraActivity : Activity() {
     }
 
     private fun openLastPhoto() {
+        // Wandi's rule: the left button opens the EDITOR with the last
+        // photo taken loaded, ready to edit - not a photo viewer.
         val uri = lastPhotoUri ?: queryLatestPhotoUri()
         if (uri == null) { finish(); return }
         try {
-            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "image/*")
+            startActivity(android.content.Intent(this, MainActivity::class.java).apply {
+                putExtra("edit_uri", uri.toString())
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
         } catch (e: Exception) { finish() }

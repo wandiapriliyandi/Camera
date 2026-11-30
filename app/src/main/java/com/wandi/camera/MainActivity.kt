@@ -140,7 +140,18 @@ class MainActivity : Activity() {
         styleModern(scroll)
         setContentView(scroll)
 
-        if (!autoOpened) {
+        val editUri = intent?.getStringExtra("edit_uri")
+        if (editUri != null) {
+            // Came from the camera's left button: edit the last photo taken.
+            autoOpened = true
+            try {
+                original = decodeSampled(Uri.parse(editUri))
+                brushBitmap = null; painting = false
+                imageView.setImageBitmap(original); applyPreview()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Cannot open photo", Toast.LENGTH_SHORT).show()
+            }
+        } else if (!autoOpened) {
             autoOpened = true
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
             else requestPermissions(arrayOf(Manifest.permission.CAMERA), 7)
@@ -197,6 +208,15 @@ class MainActivity : Activity() {
         sliders["Warmth"]?.progress = adj.warmth + 100
         sliders["Tint"]?.progress = adj.tint + 100
         sliders["Fade"]?.progress = adj.fade + 100
+    }
+
+    private fun decodeSampled(uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     }
 
     private fun ensureBrush() {
@@ -277,11 +297,9 @@ class MainActivity : Activity() {
         }
         if (requestCode == 42 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
-            contentResolver.openInputStream(uri)?.use { input ->
-                original = BitmapFactory.decodeStream(input)
-                brushBitmap = null; painting = false
-                imageView.setImageBitmap(original); applyPreview()
-            }
+            original = decodeSampled(uri)
+            brushBitmap = null; painting = false
+            imageView.setImageBitmap(original); applyPreview()
         }
     }
 
@@ -295,7 +313,10 @@ class MainActivity : Activity() {
     private fun savePhoto(share: Boolean) {
         val src = original
         if (src == null) { Toast.makeText(this, "Pick a photo first", Toast.LENGTH_SHORT).show(); return }
-        val bmp = FilterEngine.render(src, adj, watermarkString(), buildMask(src.width, src.height))
+        val bmp = try { FilterEngine.render(src, adj, watermarkString(), buildMask(src.width, src.height)) }
+            catch (e: OutOfMemoryError) {
+                Toast.makeText(this, "Photo too big to process", Toast.LENGTH_LONG).show(); return
+            }
         try {
             val uri = SaveHelper.saveJpeg(this, bmp)
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()

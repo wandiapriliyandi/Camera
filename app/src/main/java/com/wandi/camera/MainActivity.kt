@@ -627,7 +627,6 @@ fun savePng(activity: Activity, bmp: Bitmap): Uri {
         dir.mkdirs(); val f = File(dir, name)
         FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return Uri.fromFile(f)
-    }
 }
 
 fun styleModern(v: View) {
